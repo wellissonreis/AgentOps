@@ -1,0 +1,8 @@
+# Dados locais de coleta e diagnósticos, nunca publicar
+/.agentops/
+
+# Binário compilado localmente
+/agentops
+
+# Metadados de download do Windows
+*:Zone.Identifier

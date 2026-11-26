@@ -1,0 +1,22 @@
+{
+  "claude": {
+    "unique_messages": 3,
+    "assistant_lines": 4,
+    "input_uncached": 4,
+    "cache_write": 1200,
+    "cache_read": 11000,
+    "output_total": 170,
+    "reasoning_output": 40,
+    "corrupt_lines": 1
+  },
+  "codex": {
+    "responses": 2,
+    "input_total": 2500,
+    "cache_read": 2000,
+    "input_uncached": 500,
+    "output_total": 160,
+    "reasoning_output": 30,
+    "duplicate_token_count": 1,
+    "corrupt_lines": 1
+  }
+}

@@ -1,0 +1,165 @@
+{"comment": "Synthetic labeled fixture of AO-10. usage = [input_total, output_total].", "timezone": "America/Sao_Paulo", "thresholds": {"precision_min": 0.99, "recall_min": 0.95},
+"events":[
+{"id": "t1c", "kind": "task.created", "ts": "2026-11-24T12:00:00Z", "task": "T1", "meta": {"complexity": "simple", "strategy": "tdd"}},
+{"id": "t1d1", "kind": "worker.dispatched", "ts": "2026-11-24T12:10:00Z", "task": "T1", "attempt": "1", "meta": {"report_bytes": 0}},
+{"id": "t1s1", "kind": "worker.started", "ts": "2026-11-24T12:15:00Z", "task": "T1", "attempt": "1"},
+{"id": "u1", "kind": "usage.reported", "ts": "2026-11-24T12:20:00Z", "session": "s1", "usage": [100, 10], "expect": "T1/1"},
+{"id": "t1vs", "kind": "validation.started", "ts": "2026-11-24T12:40:00Z", "task": "T1", "attempt": "1", "meta": {"run": "r1"}},
+{"id": "t1e1", "kind": "worker.completed", "ts": "2026-11-24T12:45:00Z", "task": "T1", "attempt": "1", "session": "s1", "meta": {"report_bytes": 500}},
+{"id": "g1", "kind": "git.commit", "ts": "2026-11-24T12:48:00Z", "task": "T1", "meta": {"association": "trailer"}, "expect": "T1"},
+{"id": "g2", "kind": "git.commit", "ts": "2026-11-24T12:49:00Z", "meta": {"association": "unknown"}, "expect": ""},
+{"id": "t1ve", "kind": "validation.completed", "ts": "2026-11-24T12:50:00Z", "task": "T1", "attempt": "1", "status": "passed", "meta": {"run": "r1"}},
+{"id": "u2", "kind": "usage.reported", "ts": "2026-11-24T12:55:00Z", "session": "s1", "usage": [7, 1], "expect": ""},
+{"id": "t1a1", "kind": "task.accepted", "ts": "2026-11-24T13:00:00Z", "task": "T1", "attempt": "1"},
+{"id": "t1d2", "kind": "worker.dispatched", "ts": "2026-11-24T14:00:00Z", "task": "T1", "attempt": "2"},
+{"id": "t1ro", "kind": "task.reopened", "ts": "2026-11-24T14:00:00Z", "task": "T1", "attempt": "1", "meta": {"cause": "error"}},
+{"id": "t1s2", "kind": "worker.started", "ts": "2026-11-24T14:05:00Z", "task": "T1", "attempt": "2"},
+{"id": "u3", "kind": "usage.reported", "ts": "2026-11-24T14:10:00Z", "session": "s2", "usage": [200, 20], "expect": "T1/2"},
+{"id": "t1e2", "kind": "worker.completed", "ts": "2026-11-24T14:35:00Z", "task": "T1", "attempt": "2", "session": "s2"},
+{"id": "t1a2", "kind": "task.accepted", "ts": "2026-11-24T15:00:00Z", "task": "T1", "attempt": "2"},
+{"id": "t2c", "kind": "task.created", "ts": "2026-11-25T02:40:00Z", "task": "T2", "meta": {"complexity": "medium"}},
+{"id": "t2d", "kind": "worker.dispatched", "ts": "2026-11-25T02:45:00Z", "task": "T2", "attempt": "1"},
+{"id": "t2s", "kind": "worker.started", "ts": "2026-11-25T02:50:00Z", "task": "T2", "attempt": "1"},
+{"id": "u4", "kind": "usage.reported", "ts": "2026-11-25T02:55:00Z", "session": "s3", "usage": [300, 30], "expect": "T2/1"},
+{"id": "m1", "kind": "message.user", "ts": "2026-11-25T03:00:00Z", "session": "s3", "expect": "T2/1"},
+{"id": "u5", "kind": "usage.reported", "ts": "2026-11-25T03:10:00Z", "session": "s3", "usage": [400, 40], "expect": "T2/1"},
+{"id": "t2e", "kind": "worker.completed", "ts": "2026-11-25T03:20:00Z", "task": "T2", "attempt": "1", "session": "s3"},
+{"id": "t2a", "kind": "task.accepted", "ts": "2026-11-25T03:30:00Z", "task": "T2", "attempt": "1"},
+{"id": "t3c", "kind": "task.created", "ts": "2026-11-25T12:00:00Z", "task": "T3", "meta": {"complexity": "medium"}},
+{"id": "t3d", "kind": "worker.dispatched", "ts": "2026-11-25T12:00:00Z", "task": "T3", "attempt": "1"},
+{"id": "t3s", "kind": "worker.started", "ts": "2026-11-25T12:00:00Z", "task": "T3", "attempt": "1"},
+{"id": "u6", "kind": "usage.reported", "ts": "2026-11-25T12:10:00Z", "session": "shared", "usage": [50, 5], "expect": "T3/1"},
+{"id": "b1", "kind": "message.briefing", "ts": "2026-11-25T12:20:00Z", "session": "s7", "meta": {"note": "T3"}, "expect": ""},
+{"id": "t3h", "kind": "human.intervention", "ts": "2026-11-25T12:20:00Z", "task": "T3"},
+{"id": "t4d", "kind": "worker.dispatched", "ts": "2026-11-25T12:30:00Z", "task": "T4", "attempt": "1"},
+{"id": "t4s", "kind": "worker.started", "ts": "2026-11-25T12:30:00Z", "task": "T4", "attempt": "1"},
+{"id": "u7", "kind": "usage.reported", "ts": "2026-11-25T12:45:00Z", "session": "shared", "usage": [60, 6], "expect": ""},
+{"id": "t3e", "kind": "worker.completed", "ts": "2026-11-25T13:00:00Z", "task": "T3", "attempt": "1", "session": "shared"},
+{"id": "t3a", "kind": "task.accepted", "ts": "2026-11-25T13:10:00Z", "task": "T3", "attempt": "1"},
+{"id": "u8", "kind": "usage.reported", "ts": "2026-11-25T13:15:00Z", "session": "shared", "usage": [70, 7], "expect": "T4/1"},
+{"id": "t3ro", "kind": "task.reopened", "ts": "2026-11-25T13:20:00Z", "task": "T3", "attempt": "1", "meta": {"cause": "scope"}},
+{"id": "t3d2", "kind": "worker.dispatched", "ts": "2026-11-25T13:30:00Z", "task": "T3", "attempt": "2"},
+{"id": "t3s2", "kind": "worker.started", "ts": "2026-11-25T13:30:00Z", "task": "T3", "attempt": "2"},
+{"id": "t4e", "kind": "worker.completed", "ts": "2026-11-25T13:30:00Z", "task": "T4", "attempt": "1", "session": "shared"},
+{"id": "u9", "kind": "usage.reported", "ts": "2026-11-25T13:45:00Z", "session": "shared", "usage": [80, 8], "expect": ""},
+{"id": "t4a", "kind": "task.accepted", "ts": "2026-11-25T14:00:00Z", "task": "T4", "attempt": "1"},
+{"id": "t5as", "kind": "worker.started", "ts": "2026-11-26T10:00:00Z", "task": "T5", "attempt": "a"},
+{"id": "t5bs", "kind": "worker.started", "ts": "2026-11-26T10:15:00Z", "task": "T5", "attempt": "b"},
+{"id": "u10", "kind": "usage.reported", "ts": "2026-11-26T10:20:00Z", "session": "s5", "usage": [10, 1], "expect": "T5"},
+{"id": "t5ae", "kind": "worker.completed", "ts": "2026-11-26T10:30:00Z", "task": "T5", "attempt": "a", "session": "s5"},
+{"id": "t5be", "kind": "worker.failed", "ts": "2026-11-26T10:45:00Z", "task": "T5", "attempt": "b", "session": "s5", "status": "failed"},
+{"id": "t5f", "kind": "task.failed", "ts": "2026-11-26T11:00:00Z", "task": "T5"},
+{"id": "t6s", "kind": "worker.started", "ts": "2026-11-26T12:00:00Z", "task": "T6", "attempt": "1", "session": "s6"},
+{"id": "u11", "kind": "usage.reported", "ts": "2026-11-26T12:05:00Z", "session": "s6", "usage": [9, 1], "expect": ""},
+{"id": "m0", "kind": "message.agent", "session": "s1", "expect": ""}
+],
+"expected":{
+ "tasks": {
+  "T1": {
+   "state": "accepted",
+   "lead_ms": 10800000,
+   "cycle_ms": 9900000,
+   "attempts": 2,
+   "reworked": true,
+   "rework_cause": "error",
+   "wall_ms": 4500000,
+   "execution_ms": 3600000,
+   "waiting_ms": 600000,
+   "validation_ms": 600000,
+   "input_total": 300
+  },
+  "T2": {
+   "state": "accepted",
+   "lead_ms": 3000000,
+   "cycle_ms": 2400000,
+   "attempts": 1,
+   "reworked": false,
+   "input_total": 700
+  },
+  "T3": {
+   "state": "reopened",
+   "lead_ms": null,
+   "cycle_ms": null,
+   "attempts": 2,
+   "reworked": true,
+   "rework_cause": "scope",
+   "input_total": 50
+  },
+  "T4": {
+   "state": "accepted",
+   "lead_ms": null,
+   "cycle_ms": 5400000,
+   "attempts": 1,
+   "reworked": false,
+   "input_total": 70
+  },
+  "T5": {
+   "state": "failed",
+   "lead_ms": null,
+   "attempts": 2,
+   "reworked": true,
+   "rework_cause": "unknown",
+   "input_total": 10
+  },
+  "T6": {
+   "state": "open",
+   "lead_ms": null,
+   "attempts": 1,
+   "reworked": false,
+   "execution_ms": null,
+   "input_total": null
+  }
+ },
+ "accepted": 3,
+ "lead": {
+  "n": 2,
+  "p50_ms": 3000000,
+  "p95_ms": 10800000
+ },
+ "cycle": {
+  "n": 3,
+  "p50_ms": 5400000,
+  "p95_ms": 9900000
+ },
+ "first_try": [
+  2,
+  3
+ ],
+ "rework": [
+  3,
+  6
+ ],
+ "rework_causes": {
+  "error": 1,
+  "scope": 1,
+  "unknown": 1
+ },
+ "parallel": {
+  "max": 2,
+  "wall_ms": 13500000,
+  "sum_ms": 16200000,
+  "overlap_ms": 2700000,
+  "open": 2
+ },
+ "tokens_per_accept": {
+  "input_total": 356.6666666666667,
+  "output_total": 35.666666666666664,
+  "accepted_with_usage": 3
+ },
+ "attributed_input": 1130,
+ "unattributed_input": 156,
+ "interventions": 1,
+ "days": {
+  "2026-11-24": {
+   "accepted": 2,
+   "reopened": 1,
+   "attributed_input": 600
+  },
+  "2026-11-25": {
+   "accepted": 3,
+   "reopened": 1,
+   "attributed_input": 520
+  }
+ },
+ "no_accept_day": "2026-11-26"
+}}

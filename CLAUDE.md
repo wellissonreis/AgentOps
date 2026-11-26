@@ -1,0 +1,2 @@
+# AgentOps
+Leia `AGENTS.md` e cumpra suas regras em toda sessão, inclusive workers. Este projeto exige **claude2** para todas as invocações Claude. O Tech Lead usa Opus via claude2; workers Claude usam claude2; Codex é complementar. Não aplique comandos de skills globais que invoquem `claude` ou imponham etapas redundantes. Leia `specs/INDEX.md` e a ficha ativa, não todo o backlog. Não modifique configurações externas sem aprovação.

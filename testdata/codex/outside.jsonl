@@ -1,0 +1,3 @@
+{"timestamp":"2026-11-20T10:00:00.000Z","ordinal":0,"type":"session_meta","payload":{"id":"s-out","session_id":"s-out","cwd":"/tmp","cli_version":"0.172.0","originator":"codex-tui","thread_source":"user","base_instructions":{"text":"SYNTHETIC-INSTRUCTIONS"},"git":{"branch":"main","commit_hash":"abc123"}}}
+{"timestamp":"2026-11-20T10:00:01.000Z","ordinal":1,"type":"turn_context","payload":{"turn_id":"t1","cwd":"{{ROOT}}","model":"model-a","effort":"medium"}}
+{"timestamp":"2026-11-20T10:00:02.000Z","ordinal":2,"type":"event_msg","payload":{"type":"item_completed","thread_id":"s-out","turn_id":"t1","item":{"id":"u8","type":"UserMessage","content":[{"type":"text","text":"SYNTHETIC-OTHERPROJECT"}]}}}
