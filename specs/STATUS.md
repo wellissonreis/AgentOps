@@ -33,3 +33,4 @@ Atualize uma linha por ficha. Estados: TODO / DOING / BLOCKED / DONE / FAILED. E
 | OPS-02 | DONE | Implementação direta | Codex gpt-6.1-terra low | painel enxerga workers e execuções do Codex | — | — | 1 / 0 |
 | UX-01 | DONE | Implementação direta | Codex gpt-6.1-terra (tmux worker) | botão único Analisar com IA (Claude/ChatGPT), pergunta genérica editável, cartão arrastável; botão de leitura renomeado "Ler pastas"; npm 83/83 + build + e2e (TL) | — | — | 3 / 2 (UX-01b ambiguidade de botões; UX-01c tipos dos testes) |
 | CF-01 | DONE | Implementação direta | Codex gpt-6.1-terra low | Cloudflare Pages: _headers (CSP, no-store, wasm), Go pelo PATH; build limpo + npm 83/83 (TL) | — | — | 1 / 0 |
+| DEPLOY-02 | DONE | Implementação direta | Tech Lead (shell) | Azure desligado: workflow e staticwebapp.config.json removidos; deploy só na Cloudflare | — | — | 1 / 0 |

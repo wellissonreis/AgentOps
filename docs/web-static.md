@@ -13,9 +13,6 @@ Não há service worker. JS, CSS e WASM têm o hash do conteúdo no nome; só `i
 
 Não abrir `dist/index.html` por `file://`. Não há modo `dev`: o CSP bloqueia o recarregamento do Vite.
 
-## Deploy (Azure Static Web Apps)
-O workflow executa em push na `main`, em pull requests e manualmente por `workflow_dispatch`. Ele instala Go e Node, executa `npm ci && npm run build` em `web-static/` e publica `web-static/dist` usando o secret configurado no repositório. O Vite copia `public/staticwebapp.config.json` para o build, incluindo cabeçalhos de segurança, cache e o MIME de WASM. Ao fechar um pull request, o ambiente de prévia é encerrado. A publicação depende de aprovação explícita para o deploy.
-
 ## Deploy na Cloudflare Pages
 Em Workers & Pages → Create → Pages → Connect to Git, selecione o repositório AgentOps e a branch `main`. Deixe Root directory vazio, configure Build command como `cd web-static && npm ci && npm run build` e Build output como `web-static/dist`. Defina as variáveis `GO_VERSION=1.27.4` e `NODE_VERSION=24`. O nome escolhido para o projeto define o endereço `<nome>.pages.dev`. A publicação depende de aprovação explícita para o deploy.
 
