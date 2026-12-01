@@ -35,3 +35,7 @@ No briefing do worker (o painel já recebe `AGENTOPS_TASK`, `AGENTOPS_ATTEMPT` e
 ```
 
 `finish` também sinaliza `tmux wait-for -S agentops-<task>-<attempt>`. `worker.started` não é inferido do painel: só existe se o worker rodar `start`. Dentro do painel do worker, `start` e `finish` passam `--source-session` a partir de `CLAUDE_CODE_SESSION_ID` (Claude) ou `CODEX_THREAD_ID` (Codex); `--source-session ID` tem precedência. Sem id, o campo é omitido e os tokens ficam não atribuídos. `claude` é sempre executado como `claude2`.
+
+## Painel de progresso
+
+`scripts/progresso.sh` (somente leitura) mostra fichas, workers, execuções, limites, apps e sistema a cada 5 s; Ctrl-C sai, `--once` imprime uma vez.

@@ -112,6 +112,20 @@ func xdgPath(env, fallback, file string) (string, error) {
 	return filepath.Join(base, "agentops", file), nil
 }
 
+// New validates and canonicalizes a configuration built in memory, with the
+// same rules as Load. The argument is not modified.
+func New(c Config) (*Config, error) {
+	c.Projects = slices.Clone(c.Projects)
+	for i := range c.Projects {
+		c.Projects[i].Roots = slices.Clone(c.Projects[i].Roots)
+		c.Projects[i].Sources = slices.Clone(c.Projects[i].Sources)
+	}
+	if err := c.normalize(); err != nil {
+		return nil, fmt.Errorf("invalid config: %w", err)
+	}
+	return &c, nil
+}
+
 // Load reads, validates and canonicalizes a configuration file.
 func Load(path string) (*Config, error) {
 	f, err := os.Open(path)

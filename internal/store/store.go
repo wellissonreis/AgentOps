@@ -1,11 +1,10 @@
-// Package store is the SQLite persistence layer.
+//go:build !js
+
 package store
 
 import (
 	"context"
-	"crypto/sha256"
 	"database/sql"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -19,25 +18,13 @@ import (
 
 	_ "modernc.org/sqlite" // pure-Go driver
 
-	"agentops/internal/config"
-	"agentops/internal/privacy"
 	"agentops/migrations"
 )
 
-// timeLayout is fixed width so that text comparison equals time comparison.
-const timeLayout = "2006-01-02T15:04:05.000000000Z"
-
-// Authorizer decides which project, if any, may receive an event.
-type Authorizer interface {
-	Authorize(cwd, provider, account string) (config.Project, error)
-}
-
 // Store wraps the database. Every write is checked against the Authorizer.
 type Store struct {
-	db     *sql.DB
-	authz  Authorizer
-	san    *privacy.Sanitizer
-	limits config.Privacy
+	db *sql.DB
+	rules
 }
 
 func dsn(path string, params url.Values) string {
@@ -51,12 +38,7 @@ func Open(ctx context.Context, path string, authz Authorizer) (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
-	// Limits come from the configuration when the Authorizer provides them.
-	limits := config.Privacy{}.WithDefaults()
-	if p, ok := authz.(interface{ PrivacySettings() config.Privacy }); ok {
-		limits = p.PrivacySettings()
-	}
-	san, err := privacy.New(limits.Patterns)
+	r, err := newRules(authz)
 	if err != nil {
 		return nil, err
 	}
@@ -82,7 +64,7 @@ func Open(ctx context.Context, path string, authz Authorizer) (*Store, error) {
 		db.Close()
 		return nil, fmt.Errorf("migrate: %w", err)
 	}
-	return &Store{db: db, authz: authz, san: san, limits: limits}, nil
+	return &Store{db: db, rules: r}, nil
 }
 
 // Close closes the database.
@@ -199,14 +181,4 @@ func Inspect(ctx context.Context, path string) (Status, error) {
 		(SELECT COUNT(*) FROM cursors), sqlite_version()`).
 		Scan(&st.SchemaVersion, &st.Events, &st.Sessions, &st.Cursor, &st.SQLiteVersion)
 	return st, err
-}
-
-// hash is the SHA-256 of the length-prefixed parts, so that part boundaries
-// cannot be confused.
-func hash(parts ...string) string {
-	h := sha256.New()
-	for _, p := range parts {
-		fmt.Fprintf(h, "%d:%s", len(p), p)
-	}
-	return hex.EncodeToString(h.Sum(nil))
 }

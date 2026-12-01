@@ -37,6 +37,9 @@ type rule struct {
 	re   *regexp.Regexp
 	// keep is the capture group preserved in front of the replacement, 0 none.
 	keep int
+	// may rejects texts that re cannot match (see prefilter.go); nil runs re
+	// on every text.
+	may func(text, low string) bool
 }
 
 // value matches what follows a sensitive name: YAML block, quoted (possibly
@@ -51,18 +54,18 @@ const sensitiveName = `(?:(?:password|passwd|passphrase|senha|secret|api[_-]?key
 	`|(?:token|pwd|cookie|session[_-]?id)(?:[_-](?:id|value|key))?)`
 
 var rules = []rule{
-	{"private_key", regexp.MustCompile(`(?s)-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----.*?(?:-----END [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----|\z)`), 0},
-	{"url_credentials", regexp.MustCompile(`([A-Za-z][A-Za-z0-9+.-]*://)[^\s/?#"']+@`), 1},
-	{"authorization", regexp.MustCompile(`(?i)(authorization\\*["']?[ \t]*[:=][ \t]*\\*["']?)([^\r\n"'\\]+)`), 1},
-	{"cookie", regexp.MustCompile(`(?i)(\b(?:set-)?cookie\\*["']?[ \t]*:[ \t]*)[^\r\n]+`), 1},
-	{"jwt", regexp.MustCompile(`eyJ[A-Za-z0-9_-]{4,}(?:\.[A-Za-z0-9_-]*){2,4}`), 0},
-	{"bearer", regexp.MustCompile(`(?i)(\bbearer[ \t]+)[A-Za-z0-9._~+/=-]{8,}`), 1},
+	{"private_key", regexp.MustCompile(`(?s)-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----.*?(?:-----END [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----|\z)`), 0, mayPrivateKey},
+	{"url_credentials", regexp.MustCompile(`([A-Za-z][A-Za-z0-9+.-]*://)[^\s/?#"']+@`), 1, mayURLCredentials},
+	{"authorization", regexp.MustCompile(`(?i)(authorization\\*["']?[ \t]*[:=][ \t]*\\*["']?)([^\r\n"'\\]+)`), 1, mayAuthorization},
+	{"cookie", regexp.MustCompile(`(?i)(\b(?:set-)?cookie\\*["']?[ \t]*:[ \t]*)[^\r\n]+`), 1, mayCookie},
+	{"jwt", regexp.MustCompile(`eyJ[A-Za-z0-9_-]{4,}(?:\.[A-Za-z0-9_-]*){2,4}`), 0, mayJWT},
+	{"bearer", regexp.MustCompile(`(?i)(\bbearer[ \t]+)[A-Za-z0-9._~+/=-]{8,}`), 1, mayBearer},
 	{"api_key", regexp.MustCompile(`\b(?:sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}` +
 		`|(?:AKIA|ASIA)[A-Z0-9]{16}|AIza[A-Za-z0-9_-]{30,}|xox[abposr]-[A-Za-z0-9-]{10,}|[sr]k_(?:live|test)_[A-Za-z0-9]{10,}` +
-		`|glpat-[A-Za-z0-9_-]{20,}|npm_[A-Za-z0-9]{30,}|hf_[A-Za-z0-9]{30,})`), 0},
+		`|glpat-[A-Za-z0-9_-]{20,}|npm_[A-Za-z0-9]{30,}|hf_[A-Za-z0-9]{30,})`), 0, mayAPIKey},
 	{"cli_secret", regexp.MustCompile(`(?i)((?:--?(?:password|passwd|token|secret|api[_-]?key|client[_-]secret|access[_-]token)(?:[ \t]+|=)` +
-		`|(?:\s)(?:-u|--user)[ \t]+["']?[^\s:"']+:))` + value), 1},
-	{"sensitive_value", regexp.MustCompile(`(?i)(` + sensitiveName + `\\*["']?\s*(?::=|=>|[:=])\s*)` + value), 1},
+		`|(?:\s)(?:-u|--user)[ \t]+["']?[^\s:"']+:))` + value), 1, mayCLISecret},
+	{"sensitive_value", regexp.MustCompile(`(?i)(` + sensitiveName + `\\*["']?\s*(?::=|=>|[:=])\s*)` + value), 1, maySensitiveValue},
 }
 
 var (
@@ -83,7 +86,7 @@ func New(patterns []string) (*Sanitizer, error) {
 		if err != nil || re.MatchString("") {
 			return nil, fmt.Errorf("privacy pattern %d is invalid or matches empty text", i)
 		}
-		all = append(all, rule{"custom", re, 0})
+		all = append(all, rule{"custom", re, 0, nil})
 	}
 	return &Sanitizer{append(all, rules...)}, nil
 }
@@ -92,8 +95,18 @@ func mark(name string) string { return "[REDACTED:" + name + "]" }
 
 // known applies the format and name based rules.
 func (s *Sanitizer) known(text string, flags map[string]bool) string {
+	var low string // fold(text), computed again when a rule rewrites it
+	folded := false
 	for _, r := range s.rules {
-		text = r.re.ReplaceAllStringFunc(text, func(m string) string {
+		if r.may != nil {
+			if !folded {
+				low, folded = fold(text), true
+			}
+			if !r.may(text, low) {
+				continue
+			}
+		}
+		out := r.re.ReplaceAllStringFunc(text, func(m string) string {
 			prefix := ""
 			if r.keep > 0 {
 				g := r.re.FindStringSubmatchIndex(m)
@@ -111,12 +124,19 @@ func (s *Sanitizer) known(text string, flags map[string]bool) string {
 			}
 			return prefix + mark(r.name)
 		})
+		if out != text {
+			text, folded = out, false
+		}
 	}
 	return text
 }
 
 func (s *Sanitizer) text(text string, flags map[string]bool) string {
-	return tokenRe.ReplaceAllStringFunc(s.known(text, flags), func(t string) string {
+	text = s.known(text, flags)
+	if !hasRun(text, minToken) {
+		return text
+	}
+	return tokenRe.ReplaceAllStringFunc(text, func(t string) string {
 		if !random(t) {
 			return t
 		}
@@ -154,7 +174,7 @@ func (s *Sanitizer) HasSecret(id string) bool {
 
 // Field sanitizes a short value stored under name (a metadata entry or column).
 func (s *Sanitizer) Field(name string, v any) any {
-	if v != nil && sensitiveKey.MatchString(name) {
+	if v != nil && isSensitiveKey(name) {
 		return mark("sensitive_value")
 	}
 	if str, ok := v.(string); ok {
@@ -185,7 +205,7 @@ func (s *Sanitizer) Sanitize(text string, maxBytes int) (Result, error) {
 	if !ok {
 		out = s.text(text, flags)
 	}
-	if keyMarker.MatchString(out) { // e.g. the tail of a key without its header
+	if isKeyMarker(out) { // e.g. the tail of a key without its header
 		return Result{}, ErrBlocked
 	}
 	res.SanitizedSize = len(out)
@@ -244,7 +264,7 @@ func (s *Sanitizer) walk(v any, flags map[string]bool) any {
 		out := make(map[string]any, len(x))
 		for k, item := range x {
 			key := s.text(k, flags)
-			if item != nil && sensitiveKey.MatchString(k) {
+			if item != nil && isSensitiveKey(k) {
 				flags["sensitive_value"] = true
 				out[key] = mark("sensitive_value")
 			} else {

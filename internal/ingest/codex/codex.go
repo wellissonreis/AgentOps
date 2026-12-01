@@ -49,6 +49,7 @@ const (
 	parserVersion = "codex-1"
 	batchLines    = 500
 	maxLine       = 16 << 20 // observed lines exceed 1 MiB
+	readSize      = 1 << 20
 	window        = 4096
 )
 
@@ -92,7 +93,7 @@ var wrapReader = func(f io.ReaderAt) io.ReaderAt { return f }
 
 // Import reads every rollout from its stored cursor. A failing file does not
 // stop the others; the errors are joined.
-func Import(ctx context.Context, st *store.Store, o Options) (Summary, error) {
+func Import(ctx context.Context, st store.Sink, o Options) (Summary, error) {
 	var sum Summary
 	if o.Authorizer == nil || o.Account == "" {
 		return sum, errors.New("codex: authorizer and account are required")
@@ -108,6 +109,7 @@ func Import(ctx context.Context, st *store.Store, o Options) (Summary, error) {
 	if err != nil {
 		return sum, fmt.Errorf("codex sessions: %w", err)
 	}
+	o.Authorizer = store.CachedAuthorizer(o.Authorizer) // for this run only
 	var errs []error
 	err = filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
@@ -130,7 +132,7 @@ func Import(ctx context.Context, st *store.Store, o Options) (Summary, error) {
 	return sum, errors.Join(append(errs, err)...)
 }
 
-func importFile(ctx context.Context, st *store.Store, o Options, path string, sum *Summary) error {
+func importFile(ctx context.Context, st store.Sink, o Options, path string, sum *Summary) error {
 	f, err := os.Open(path)
 	if err != nil {
 		return err
@@ -190,13 +192,15 @@ func importFile(ctx context.Context, st *store.Store, o Options, path string, su
 	if done == size {
 		return nil
 	}
-	records, compacted, err := scan(io.NewSectionReader(data, start, size-start))
+	// A large buffer: under js every read crosses into the host.
+	bufSize := int(min(max(size-start, window), readSize))
+	records, compacted, err := scan(bufio.NewReaderSize(io.NewSectionReader(data, start, size-start), bufSize))
 	if err != nil {
 		return err
 	}
 	p.hasRecords, p.hasCompacted = p.hasRecords || records, p.hasCompacted || compacted
 
-	r := bufio.NewReader(io.NewSectionReader(data, start, size-start))
+	r := bufio.NewReaderSize(io.NewSectionReader(data, start, size-start), bufSize)
 	offset := start
 	var lines int
 	flush := func() error {
@@ -245,8 +249,7 @@ func importFile(ctx context.Context, st *store.Store, o Options, path string, su
 
 // scan reports which optional record types the lines hold, which decides the
 // canonical source of usage and of compactions.
-func scan(r io.Reader) (records, compacted bool, err error) {
-	br := bufio.NewReader(r)
+func scan(br *bufio.Reader) (records, compacted bool, err error) {
 	for {
 		line, _, err := readLine(br)
 		if err == io.EOF {
@@ -271,12 +274,16 @@ func scan(r io.Reader) (records, compacted bool, err error) {
 }
 
 // readLine returns the next newline-terminated line and its length. The slice
-// is nil when the line exceeds maxLine. io.EOF means no complete line is left.
+// is nil when the line exceeds maxLine. It may point into the reader's buffer:
+// it is valid only until the next call. io.EOF means no complete line is left.
 func readLine(r *bufio.Reader) ([]byte, int64, error) {
+	chunk, err := r.ReadSlice('\n')
+	if err != bufio.ErrBufferFull && len(chunk) > 0 && len(chunk) <= maxLine {
+		return chunk, int64(len(chunk)), err // the whole line, without a copy
+	}
 	line := []byte{}
 	var n int64
 	for {
-		chunk, err := r.ReadSlice('\n')
 		n += int64(len(chunk))
 		if line != nil {
 			if len(line)+len(chunk) > maxLine {
@@ -288,6 +295,7 @@ func readLine(r *bufio.Reader) ([]byte, int64, error) {
 		if err != bufio.ErrBufferFull {
 			return line, n, err
 		}
+		chunk, err = r.ReadSlice('\n')
 	}
 }
 

@@ -159,7 +159,7 @@ type savedCall struct {
 
 // save returns the state to keep with the cursor, or "" when it holds something
 // that looks like a secret: the file is then read again from the start.
-func (p *parser) save(st *store.Store) string {
+func (p *parser) save(st store.Sink) string {
 	m := p.m
 	values := []string{m.ID, m.CWD, m.CLIVersion, m.Originator, m.ThreadSource, m.ParentThreadID, m.ForkedFromID,
 		m.AgentNickname, m.AgentRole, m.Git.Branch, m.Git.Commit, p.cwd, p.turn, p.model, p.effort, p.quota}

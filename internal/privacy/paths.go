@@ -17,5 +17,5 @@ var (
 // be read or have their content stored.
 func SensitivePath(path string) bool {
 	p := strings.ToLower(filepath.ToSlash(strings.ReplaceAll(path, `\`, "/")))
-	return secretDirs.MatchString(p+"/") || secretFile.MatchString(filepath.Base(p))
+	return maySensitivePath(p) && (secretDirs.MatchString(p+"/") || secretFile.MatchString(filepath.Base(p)))
 }

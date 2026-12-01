@@ -33,3 +33,11 @@ Capturar inputs do usuário, briefings, outputs do agente, instruções acessív
 
 ## Organização sugerida
 `cmd/agentops`, `internal/store`, `internal/privacy`, `internal/ingest/claude`, `internal/ingest/codex`, `internal/collect`, `internal/instrument`, `internal/metrics`, `internal/export`, `internal/http`, `web`, `testdata` (fixtures sintéticas/sanitizadas). Não criar abstrações sem uso. Preferir testes de tabela, fixtures pequenas, testes de integração SQLite temporário. Cada marco: `go test ./...`; frontend build/test após sua criação. Evidência real nunca deve entrar no Git.
+
+## Web estática (M4)
+Exceção a "Arquitetura e limites" apenas para a página estática; o binário local não muda.
+- Entrada: somente arquivos selecionados pelo usuário no navegador, somente leitura. Processar apenas os logs esperados; arquivos de autenticação e demais nunca são lidos.
+- Processamento: parser, sanitização e métricas do núcleo Go em WebAssembly, sem fork das regras.
+- Persistência: nada fora do navegador. IndexedDB é opcional e apagável pela própria página; nenhum segredo bruto é persistido.
+- Rede: nenhuma requisição além dos assets estáticos; CSP com `connect-src 'self'`, sem terceiros nem analytics. Nenhum dado dos logs vai em requisições.
+- Paridade: mesma entrada e política produzem totais de tokens e eventos idênticos no nativo e no WASM.

@@ -69,16 +69,20 @@ type Group struct {
 	Last          string `json:"last_ts,omitempty"`
 	Tokens        Tokens `json:"tokens"`
 	sessions      map[string]bool
+	last          string // session of the previous row, often the same
 }
 
 func (g *Group) add(r *Row) {
 	g.Events++
-	if r.SessionID != "" && !g.sessions[r.SessionID] {
+	if r.SessionID != "" && r.SessionID != g.last && !g.sessions[r.SessionID] {
 		if g.sessions == nil {
 			g.sessions = map[string]bool{}
 		}
 		g.sessions[r.SessionID] = true
 		g.Sessions++
+	}
+	if r.SessionID != "" {
+		g.last = r.SessionID
 	}
 	switch {
 	case strings.HasPrefix(r.Kind, "message."):
@@ -209,10 +213,18 @@ func Aggregate(ds *Dataset) Report {
 	sessions := map[string]*Session{}
 	tools := map[[3]string]*Tool{}
 	sources := map[[2]string]*Group{}
+	var utcDay string // in UTC the day is the date part of a stored timestamp
+	var session *Session
 	for i := range ds.Rows {
 		r := &ds.Rows[i]
 		rep.Totals.add(r)
-		day := Day(r.Timestamp, loc)
+		day := utcDay
+		if day == "" || len(r.Timestamp) != len(storedLayout) || r.Timestamp[:len(day)] != day {
+			day = Day(r.Timestamp, loc)
+			if loc == time.UTC && len(r.Timestamp) == len(storedLayout) && strings.HasPrefix(r.Timestamp, day) {
+				utcDay = day
+			}
+		}
 		days.add(day, r)
 		accounts.add(r.Provider+"/"+r.Account, r)
 		models.add(cmp.Or(r.Model, "unknown"), r)
@@ -223,12 +235,16 @@ func Aggregate(ds *Dataset) Report {
 		}
 		sources[key].add(r)
 		if r.SessionID != "" {
-			s := sessions[r.SessionID]
+			s := session
+			if s == nil || s.SessionID != r.SessionID {
+				s = sessions[r.SessionID]
+			}
 			if s == nil {
 				s = &Session{SessionID: r.SessionID, SourceSessionID: r.SourceSessionID, Provider: r.Provider,
 					Account: r.Account, Models: []string{}, Agents: []string{}}
 				sessions[r.SessionID] = s
 			}
+			session = s
 			s.Group.add(r)
 			if r.Model != "" && !slices.Contains(s.Models, r.Model) {
 				s.Models = append(s.Models, r.Model)

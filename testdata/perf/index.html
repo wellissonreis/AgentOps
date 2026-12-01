@@ -1,0 +1,21 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>agentops perf harness</title>
+<input type="file" id="claude" webkitdirectory>
+<input type="file" id="codex" webkitdirectory>
+<script>
+// run({request, stateKey}) imports the selected folders in a fresh worker.
+window.run = options => new Promise((resolve, reject) => {
+  const files = [];
+  for (const id of ['claude', 'codex']) {
+    for (const f of document.getElementById(id).files) files.push(['/sel/' + id + '/' + f.webkitRelativePath, f]);
+  }
+  const worker = new Worker('worker.js'), t = performance.now();
+  worker.onmessage = ({ data }) => {
+    worker.terminate();
+    data.error ? reject(new Error(data.error)) : resolve({ ...data, worker_ms: Math.round(performance.now() - t) });
+  };
+  worker.onerror = e => reject(new Error(e.message));
+  worker.postMessage({ ...options, files });
+});
+</script>

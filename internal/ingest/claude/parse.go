@@ -21,6 +21,7 @@ type record struct {
 	Timestamp        string          `json:"timestamp"`
 	CWD              string          `json:"cwd"`
 	Version          string          `json:"version"`
+	GitBranch        string          `json:"gitBranch"`
 	AgentID          string          `json:"agentId"`
 	IsSidechain      bool            `json:"isSidechain"`
 	IsMeta           bool            `json:"isMeta"`
@@ -110,7 +111,7 @@ type state struct {
 
 // save returns the state to keep with the cursor, or "" when it holds something
 // that looks like a secret: the file is then read again from the start.
-func (p *parser) save(st *store.Store) string {
+func (p *parser) save(st store.Sink) string {
 	s := state{Tools: map[string][2]string{}, Usage: p.recent}
 	for id, t := range p.tools {
 		if !st.Persistable(id, t.name, t.path) {
@@ -383,7 +384,11 @@ func (p *parser) assistant(r *record, add adder) {
 	if u.Details != nil {
 		su.ReasoningOutput = u.Details.Thinking
 	}
-	e := add("usage.reported", "", nil, "", "")
+	var meta map[string]any
+	if r.GitBranch != "" {
+		meta = map[string]any{"git_branch": r.GitBranch}
+	}
+	e := add("usage.reported", "", meta, "", "")
 	e.NativeID, e.CorrelationID, e.Usage = "usage:"+id, id, su
 }
 

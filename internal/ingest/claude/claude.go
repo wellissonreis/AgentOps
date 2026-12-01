@@ -39,6 +39,7 @@ const (
 	semantics     = "claude:input_tokens+cache_creation+cache_read are disjoint;output includes thinking;per message.id"
 	batchSize     = 500
 	maxLine       = 8 << 20
+	readSize      = 1 << 20
 	window        = 4096
 	maxField      = 256
 )
@@ -75,7 +76,7 @@ var wrapReader = func(f io.ReaderAt) io.ReaderAt { return f }
 var nonAlnum = regexp.MustCompile(`[^A-Za-z0-9]`)
 
 // Import reads the transcripts of the projects that allow this source's account.
-func Import(ctx context.Context, st *store.Store, cfg *config.Config, src Source) (Summary, error) {
+func Import(ctx context.Context, st store.Sink, cfg *config.Config, src Source) (Summary, error) {
 	var sum Summary
 	allowed := config.Source{Provider: Provider, Account: src.Account}
 	var prefixes []string
@@ -97,6 +98,7 @@ func Import(ctx context.Context, st *store.Store, cfg *config.Config, src Source
 	if err != nil {
 		return sum, err
 	}
+	authz := store.CachedAuthorizer(cfg) // for this run only
 	for _, d := range dirs {
 		// The encoded name only selects candidates; each line's cwd authorizes.
 		if !d.IsDir() || !slices.ContainsFunc(prefixes, func(p string) bool {
@@ -109,7 +111,7 @@ func Import(ctx context.Context, st *store.Store, cfg *config.Config, src Source
 			return sum, err
 		}
 		for _, path := range files {
-			if err := importFile(ctx, st, cfg, src, path, &sum); err != nil {
+			if err := importFile(ctx, st, authz, src, path, &sum); err != nil {
 				return sum, fmt.Errorf("%s: %w", filepath.Base(path), err)
 			}
 		}
@@ -152,8 +154,8 @@ func transcripts(dir string, sum *Summary) ([]string, error) {
 	return out, err
 }
 
-func importFile(ctx context.Context, st *store.Store, cfg *config.Config, src Source, path string, sum *Summary) error {
-	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+func importFile(ctx context.Context, st store.Sink, authz store.Authorizer, src Source, path string, sum *Summary) error {
+	f, err := os.OpenFile(path, openFlags, 0)
 	if err != nil {
 		return err
 	}
@@ -199,7 +201,8 @@ func importFile(ctx context.Context, st *store.Store, cfg *config.Config, src So
 	if p.restore(saved) {
 		offset = done
 	}
-	r := bufio.NewReader(io.NewSectionReader(data, offset, math.MaxInt64-offset))
+	// A large buffer: under js every read crosses into the host.
+	r := bufio.NewReaderSize(io.NewSectionReader(data, offset, math.MaxInt64-offset), int(min(max(fi.Size()-offset, window), readSize)))
 	var events []store.Event
 	flush := func() error {
 		if offset <= done {
@@ -250,7 +253,7 @@ func importFile(ctx context.Context, st *store.Store, cfg *config.Config, src So
 			evs := p.parse(&rec)
 			if fresh && len(evs) > 0 {
 				// Every event of a line shares its cwd.
-				if _, err := cfg.Authorize(rec.CWD, Provider, src.Account); err != nil {
+				if _, err := authz.Authorize(rec.CWD, Provider, src.Account); err != nil {
 					sum.Unauthorized++
 				} else {
 					for _, e := range evs {
@@ -304,12 +307,16 @@ func clip(s string) string {
 }
 
 // readLine returns the next newline-terminated line and its length. The slice
-// is nil when the line exceeds maxLine. io.EOF means no complete line is left.
+// is nil when the line exceeds maxLine. It may point into the reader's buffer:
+// it is valid only until the next call. io.EOF means no complete line is left.
 func readLine(r *bufio.Reader) ([]byte, int64, error) {
+	chunk, err := r.ReadSlice('\n')
+	if err != bufio.ErrBufferFull && len(chunk) > 0 && len(chunk) <= maxLine {
+		return chunk, int64(len(chunk)), err // the whole line, without a copy
+	}
 	line := []byte{}
 	var n int64
 	for {
-		chunk, err := r.ReadSlice('\n')
 		n += int64(len(chunk))
 		if line != nil {
 			if len(line)+len(chunk) > maxLine {
@@ -321,6 +328,7 @@ func readLine(r *bufio.Reader) ([]byte, int64, error) {
 		if err != bufio.ErrBufferFull {
 			return line, n, err
 		}
+		chunk, err = r.ReadSlice('\n')
 	}
 }
 

@@ -122,3 +122,27 @@ func TestPrivacySettings(t *testing.T) {
 		}
 	}
 }
+
+func TestNew(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "demo")
+	source := []Source{{Provider: "claude", Account: "claude2"}}
+	in := Config{Projects: []Project{{Slug: "demo", Roots: []string{root + "/"}, Sources: source}}}
+	c, err := New(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.Projects[0].ContentPolicy != PolicyMetadata || in.Projects[0].ContentPolicy != "" || in.Projects[0].Roots[0] != root+"/" {
+		t.Errorf("defaults or argument: got %+v, argument %+v", c.Projects[0], in.Projects[0])
+	}
+	if _, err := c.Authorize(root, "claude", "claude2"); err != nil {
+		t.Error(err)
+	}
+	for name, bad := range map[string]Config{
+		"no projects": {},
+		"broad root":  {Projects: []Project{{Slug: "demo", Roots: []string{"/"}, Sources: source}}},
+	} {
+		if _, err := New(bad); err == nil {
+			t.Errorf("%s accepted", name)
+		}
+	}
+}

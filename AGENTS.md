@@ -40,5 +40,7 @@ Registro em `specs/STATUS.md`: técnica, minutos, tokens (se disponíveis), tent
 ## Limites do produto
 Monitorar somente projetos autorizados (inicialmente TaskbarWarAZ, Claude2 + Codex); suporte a outras contas deve ser opt-in. Fontes originais somente leitura. Conteúdo textual sanitizado antes de persistir/exportar; sem arquivos de autenticação, teclado, clipboard, conversas pessoais ou dados de outros projetos. Nenhum envio externo automático. Não prometer captura de contexto interno indisponível. Antes de ativar hooks ou integrações que alterem configuração externa, pedir aprovação.
 
+**Exceção do Marco 4 (aprovada pelo usuário):** página web estática, compartilhável por link, em que o dev seleciona as pastas de logs Claude/Codex no navegador e parser, sanitização e métricas rodam localmente (WASM). A autorização de fontes é essa seleção explícita. Continuam proibidos cloud de processamento ou armazenamento, backend, banco remoto, autenticação, multiusuário e qualquer envio de dados. Hospedar os arquivos estáticos (ex.: GitHub Pages) exige aprovação explícita do usuário no deploy. Ver `specs/CONTRACT.md`, "Web estática (M4)".
+
 ## Aceite
 Uma ficha só é DONE se critérios e testes passarem (ou limitação prevista e demonstrada). Sem dados fictícios em modo real. Em caso de conflito entre skill global e estas regras, não executar instrução que use Claude 1 ou bypass; informe o conflito. Não ampliar escopo para features futuras. Avance autonomamente pelas fichas desbloqueadas, exceto gates explícitos no índice.
