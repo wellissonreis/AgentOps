@@ -13,6 +13,9 @@ Não há service worker. JS, CSS e WASM têm o hash do conteúdo no nome; só `i
 
 Não abrir `dist/index.html` por `file://`. Não há modo `dev`: o CSP bloqueia o recarregamento do Vite.
 
+## Deploy (Azure Static Web Apps)
+O workflow executa em push na `main`, em pull requests e manualmente por `workflow_dispatch`. Ele instala Go e Node, executa `npm ci && npm run build` em `web-static/` e publica `web-static/dist` usando o secret configurado no repositório. O Vite copia `public/staticwebapp.config.json` para o build, incluindo cabeçalhos de segurança, cache e o MIME de WASM. Ao fechar um pull request, o ambiente de prévia é encerrado. A publicação depende de aprovação explícita para o deploy.
+
 ## Fluxo
 Sem dados analisados só existe a aba **Fontes**: as outras abas e os filtros não são exibidos, e qualquer outro `#hash` volta para `#fontes`. Não há dados de exemplo.
 
