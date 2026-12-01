@@ -56,6 +56,8 @@ const flagKind = (text: string) =>
 /** Repeated folder names are labeled by full path on the page: keeps the last two parts. */
 export const shortLabel = (label: string) => (label.includes("/") ? label.split("/").filter(Boolean).slice(-2).join("/") : label);
 
+export const analysisRequest = "Quero que analise e me mostre onde posso melhorar, tendo em vista que trabalho orquestrando os dados.";
+
 export function exportMarkdown(x: ExportInput): string {
   const { data, result, filters, prices, ratings, days, now = new Date() } = x;
   const projectLabel = (p: string) => shortLabel(x.projectLabel(p));
@@ -67,6 +69,7 @@ export function exportMarkdown(x: ExportInput): string {
   const section = (title: string, ...blocks: string[]) => out.push(`## ${title}`, ...blocks);
 
   out.push(
+    analysisRequest,
     "# AgentOps — tokens dos meus agentes de código",
     `Gerado em ${now.toLocaleString("pt-BR")} no navegador; a página não envia nada. “—” = não informado pela fonte (não é zero); “*” = soma parcial. Contagens observadas nos logs; não são a fatura do provedor.`,
   );

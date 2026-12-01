@@ -471,6 +471,29 @@ try {
   const confirmBox = dialog2.getByRole("checkbox", { name: /Confirmo/ });
   const estimate = dialog2.getByTestId("estimate");
   const button = (name) => dialog2.getByRole("button", { name, exact: true });
+  const instruction = "Quero que analise e me mostre onde posso melhorar, tendo em vista que trabalho orquestrando os dados.";
+  // Keep the real popup gesture while stopping its navigation before it reaches the proxy.
+  await page.evaluate(() => {
+    window.agentopsOpenedUrls = [];
+    const open = window.open;
+    window.open = function (target, name, features) {
+      window.agentopsOpenedUrls.push(String(target));
+      return open.call(window, "about:blank", name, features);
+    };
+  });
+  const assistant = async (name, host, attachment) => {
+    const waits = [page.waitForEvent("popup")];
+    if (attachment) waits.push(page.waitForEvent("download"));
+    const [popup, download] = await Promise.all([...waits, button(name).click()]);
+    await popup.waitForLoadState();
+    const opened = await page.evaluate(() => window.agentopsOpenedUrls.at(-1));
+    const address = new URL(opened);
+    assert.equal(address.origin + address.pathname, host);
+    assert.equal(address.searchParams.get("q"), instruction + (attachment ? " O relatório do AgentOps está no arquivo anexado." : " Vou colar abaixo o relatório do AgentOps."));
+    assert.ok(opened.includes("q="));
+    await popup.close();
+    return download;
+  };
   const save = async (name, ext) => {
     const [download] = await Promise.all([page.waitForEvent("download"), button(name).click()]);
     assert.match(download.suggestedFilename(), new RegExp(`^agentops-export-\\d{4}-\\d\\d-\\d\\d\\.${ext}$`));
@@ -492,9 +515,12 @@ try {
   await dialog2.getByText("sai no arquivo").waitFor();
   await estimate.waitFor();
   assert.match(await estimate.innerText(), /sessões com conversa.*tamanho estimado.*\.zip com \d+ arquivos/s);
-  assert.ok(await button("Baixar .zip").isDisabled() && await button("Copiar resumo").isDisabled(), "no confirmation");
+  assert.ok(await button("Baixar .zip").isDisabled() && await button("Copiar resumo").isDisabled() && await button("Abrir no Claude").isDisabled(), "no confirmation");
   await confirmBox.check();
   const resume = await preview.textContent();
+  assert.ok(resume.startsWith(instruction));
+  assert.match((await assistant("Abrir no Claude", "https://claude.ai/new", true)).suggestedFilename(), /\.zip$/);
+  await dialog2.getByText(/Arquivo baixado.*arraste o arquivo/).waitFor();
   noSecrets(resume, "summary");
   for (const s of spoken) assert.ok(!resume.includes(s), `summary holds ${s}`);
   metrics(resume);
@@ -523,6 +549,7 @@ try {
   assert.equal(await confirmBox.isChecked(), false);
   await confirmBox.check();
   const full = await preview.textContent();
+  assert.match((await assistant("Abrir no ChatGPT", "https://chatgpt.com/", true)).suggestedFilename(), /\.md$/);
   noSecrets(full, "single .md");
   metrics(full);
   assert.deepEqual(marks(full), bigMarks);
@@ -543,6 +570,17 @@ try {
   // Without the conversations: metrics only.
   await include.uncheck();
   const plain = await preview.textContent();
+  await assistant("Abrir no Claude", "https://claude.ai/new", false);
+  assert.equal(await page.evaluate(() => navigator.clipboard.readText()), plain);
+  await dialog2.getByText(/Relatório completo copiado.*cole com Ctrl\+V/).waitFor();
+  await assistant("Abrir no ChatGPT", "https://chatgpt.com/", false);
+  assert.deepEqual(await page.evaluate(() => window.agentopsOpenedUrls), [
+    `https://claude.ai/new?${new URLSearchParams({ q: instruction + " O relatório do AgentOps está no arquivo anexado." })}`,
+    `https://chatgpt.com/?${new URLSearchParams({ q: instruction + " O relatório do AgentOps está no arquivo anexado." })}`,
+    `https://claude.ai/new?${new URLSearchParams({ q: instruction + " Vou colar abaixo o relatório do AgentOps." })}`,
+    `https://chatgpt.com/?${new URLSearchParams({ q: instruction + " Vou colar abaixo o relatório do AgentOps." })}`,
+  ]);
+  assert.equal(await page.evaluate(() => navigator.clipboard.readText()), plain);
   for (const s of spoken) assert.ok(!plain.includes(s), `export without conversations holds ${s}`);
   metrics(plain);
   assert.ok(await button("Baixar .md").isEnabled());

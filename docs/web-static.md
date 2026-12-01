@@ -71,6 +71,8 @@ umask 077; work=$(mktemp -d /var/tmp/agentops.XXXXXX); mkdir -p "$work/data/.cla
 ## Exportar para IA
 Botão no cabeçalho, em `#visao` e `#comparar`, e "Exportar esta sessão para IA" no detalhe da sessão. Gera os arquivos no navegador, com prévia; depois "Copiar" ou "Baixar". Nada é enviado.
 
+Na prévia, "Abrir no Claude" e "Abrir no ChatGPT" abrem o serviço em outra aba com uma breve instrução de análise. Um Markdown de até 100 KiB é copiado integralmente para colar no chat; arquivos maiores ou ZIP são baixados para arrastar ao chat. A página informa cada passo e o conteúdo do relatório só é enviado quando a pessoa o cola ou anexa. Se a cópia automática falhar, a prévia é selecionada para copiar manualmente. Os botões obedecem à mesma confirmação de conversas do export.
+
 **Escopo.** As sessões dos filtros (período escolhido no diálogo, começando no da página; projeto, modelo e conta), da maior para a menor em input. Aberto sobre `#comparar`, começa em "Dias comparados": os dois dias do Dia × Dia ou os intervalos A e B, conforme o modo, também nas métricas. Pelo detalhe da sessão: só ela, sem filtros. Em todos os casos a conversa de cada sessão vai **inteira**, mesmo a parte fora do período.
 
 **Métricas** (o resumo): período e filtros; totais; composição do cache; o Dia × Dia atual (ignora o período); dias com uso (os 92 mais recentes); as 10 sessões com mais input; alertas e nota automática; cobertura e lacunas (de toda a análise); perguntas sugeridas. Os números são os de `agg`/`summary`, inteiros. Não leva notas pessoais, caminhos completos (só o nome da pasta, ou as duas últimas partes quando repetido) nem textos de erro (só quantas fontes falharam).

@@ -3,9 +3,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { defaultDays, ordered, preset, referenceDay, storedDays, storedIntervals } from "./compare";
 import { reselect, type Reader, type Selection } from "./conversation";
-import { bundle, type Bundle } from "./conversationExport";
+import { bundle, bytes, type Bundle } from "./conversationExport";
 import { agg, dayKey, noFilters, periodRange, periods, type Data, type Period, type SessionInfo } from "./data";
-import { exportMarkdown, largest, onDays, shortLabel, type ExportInput } from "./export";
+import { analysisRequest, exportMarkdown, largest, onDays, shortLabel, type ExportInput } from "./export";
 import { n } from "./format";
 import { read } from "./local";
 import { useModal } from "./modal";
@@ -158,6 +158,28 @@ export function ExportDialog(props: Props) {
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
+  async function openAssistant(target: "claude" | "chatgpt") {
+    const attachment = !!out?.files || bytes(text) > 100 * 1024;
+    const instruction = analysisRequest + (attachment
+      ? " O relatório do AgentOps está no arquivo anexado."
+      : " Vou colar abaixo o relatório do AgentOps.");
+    const url = new URL(target === "claude" ? "https://claude.ai/new" : "https://chatgpt.com/");
+    url.searchParams.set("q", instruction);
+    window.open(url.toString(), "_blank", "noopener,noreferrer");
+    if (attachment) {
+      download();
+      setStatus("Arquivo baixado. Na nova aba, arraste o arquivo para o chat. O conteúdo sai do navegador só quando você colar ou anexar.");
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText(text);
+      setStatus("Relatório completo copiado. Na nova aba, cole com Ctrl+V. O conteúdo sai do navegador só quando você colar ou anexar.");
+    } catch {
+      getSelection()?.selectAllChildren(preview.current!);
+      setStatus("Não foi possível copiar: a prévia está selecionada. Use Ctrl+C e, na nova aba, cole com Ctrl+V. O conteúdo sai do navegador só quando você colar ou anexar.");
+    }
+  }
+
   return (
     <div className="overlay" onClick={(e) => e.target === e.currentTarget && close()}>
       <div className="dialog" role="dialog" aria-modal="true" aria-label="Exportar para IA">
@@ -223,7 +245,9 @@ export function ExportDialog(props: Props) {
         )}
         <p>
           <button className="primary" disabled={blocked} onClick={() => void copy()}>{out?.files ? "Copiar resumo" : "Copiar"}</button>{" "}
-          <button disabled={blocked} onClick={download}>{out?.files ? "Baixar .zip" : "Baixar .md"}</button> {status && <span role="status">{status}</span>}
+          <button disabled={blocked} onClick={download}>{out?.files ? "Baixar .zip" : "Baixar .md"}</button>{" "}
+          <button disabled={blocked} onClick={() => void openAssistant("claude")}>Abrir no Claude</button>{" "}
+          <button disabled={blocked} onClick={() => void openAssistant("chatgpt")}>Abrir no ChatGPT</button> {status && <span role="status">{status}</span>}
         </p>
         <pre className="preview" aria-label="Prévia do Markdown" tabIndex={0} ref={preview}>{text}</pre>
       </div>
