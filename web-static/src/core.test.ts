@@ -19,7 +19,7 @@ describe("roots", () => {
       source("codex", "codex", "2026/11/20/rollout-a.jsonl", { type: "session_meta", payload: { cwd: "/h/u/other" } }),
       source("codex", "codex", "2026/11/20/rollout-b.jsonl", { type: "session_meta", payload: { cwd: "C:\\u\\app" } }),
     ]);
-    expect(found).toEqual({ roots: ["/h/u/my_app", "/h/u/other"], unsupported: ["C:\\u\\app"] });
+    expect(found).toEqual({ roots: ["/h/u/my_app", "/h/u/other", "C:\\u\\app"], unsupported: [] });
   });
 });
 
@@ -44,6 +44,11 @@ describe("requests", () => {
     const again = buildRequests([...sources].reverse(), ["/r/sub", "/r-x", "/r/"]);
     expect(again.runs).toEqual(buildRequests(sources, ["/r", "/r-x"]).runs);
     expect(again.runs[0].projects[0].roots).toEqual(["/r", "/r-x"]);
+  });
+
+  it("groups Windows paths by component and case", () => {
+    const result = buildRequests(sources, ["C:\\Users\\X\\repos\\app", "c:/users/x/repos/APP/sub", "C:/Users/X/repos/app2"]);
+    expect(result.runs[0].projects[0].roots).toHaveLength(2);
   });
 
   it("names the account of each summary and error", () => {

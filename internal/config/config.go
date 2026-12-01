@@ -9,8 +9,10 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strings"
 
@@ -200,7 +202,7 @@ func (c *Config) normalize() error {
 			if err != nil {
 				return fmt.Errorf("project %s: root %d: %w", p.Slug, j, err)
 			}
-			if within(root, home) { // root is $HOME or one of its ancestors
+			if within(root, home) || windowsBroad(root) { // root is $HOME or one of its ancestors
 				return fmt.Errorf("project %s: root %d is too broad", p.Slug, j)
 			}
 			for _, other := range c.Projects[:i] {
@@ -230,6 +232,13 @@ func expandHome(p, home string) string {
 // example a removed worktree). ".." is rejected because cleaning it lexically
 // can disagree with how the kernel resolves it after a symlink.
 func Canonical(path string) (string, error) {
+	_, windows := windowsPath(path)
+	if windows && runtime.GOOS != "windows" {
+		return path, nil // foreign paths cannot be resolved against this filesystem
+	}
+	if !windows && (strings.HasPrefix(path, `\\`) || drivePrefix.MatchString(path)) {
+		return "", errors.New("invalid Windows path")
+	}
 	if !filepath.IsAbs(path) {
 		return "", errors.New("path is not absolute")
 	}
@@ -256,8 +265,36 @@ func Canonical(path string) (string, error) {
 	}
 }
 
+var drivePrefix = regexp.MustCompile(`^[A-Za-z]:`)
+var driveAbsolute = regexp.MustCompile(`^[A-Za-z]:/`)
+
+// windowsPath is lexical: logs can originate on another machine or in WASM.
+func windowsPath(p string) (string, bool) {
+	s := strings.ReplaceAll(p, `\`, "/")
+	unc := strings.HasPrefix(s, "//")
+	if !driveAbsolute.MatchString(s) && !unc { return "", false }
+	parts := strings.Split(s, "/")
+	if slices.Contains(parts, "..") || strings.ContainsRune(s, 0) { return "", false }
+	if unc {
+		if len(parts) < 4 || parts[2] == "" || parts[3] == "" || parts[2] == "." || parts[3] == "." { return "", false }
+		return "//" + strings.ToLower(strings.TrimPrefix(path.Clean(s), "/")), true
+	}
+	return strings.ToLower(path.Clean(s)), true
+}
+
+func windowsBroad(p string) bool {
+	s, ok := windowsPath(p); if !ok { return false }
+	var parts []string
+	if strings.HasPrefix(s, "//") { parts = strings.Split(strings.TrimPrefix(s, "//"), "/"); parts = parts[2:] } else { parts = strings.Split(strings.TrimPrefix(s, s[:2]), "/"); if len(parts) > 0 && parts[0] == "" { parts = parts[1:] } }
+	if len(parts) == 0 || (len(parts) == 1 && parts[0] == "") { return true }
+	return parts[0] == "users" && len(parts) <= 2
+}
+
 // within reports whether path equals root or is inside it.
 func within(root, path string) bool {
+	r, rw := windowsPath(root)
+	p, pw := windowsPath(path)
+	if rw || pw { return rw && pw && (p == r || strings.HasPrefix(p, strings.TrimSuffix(r, "/")+"/")) }
 	rel, err := filepath.Rel(root, path)
 	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
 }

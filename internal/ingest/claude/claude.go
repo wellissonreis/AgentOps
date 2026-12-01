@@ -102,7 +102,12 @@ func Import(ctx context.Context, st store.Sink, cfg *config.Config, src Source) 
 	for _, d := range dirs {
 		// The encoded name only selects candidates; each line's cwd authorizes.
 		if !d.IsDir() || !slices.ContainsFunc(prefixes, func(p string) bool {
-			return d.Name() == p || strings.HasPrefix(d.Name(), p+"-")
+			name := d.Name()
+			// Encoded drive and UNC paths came from a case-insensitive filesystem.
+			if (len(p) >= 3 && p[1:3] == "--") || strings.HasPrefix(p, "--") {
+				name, p = strings.ToLower(name), strings.ToLower(p)
+			}
+			return name == p || strings.HasPrefix(name, p+"-")
 		}) {
 			continue
 		}

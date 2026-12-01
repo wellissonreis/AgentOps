@@ -1,3 +1,4 @@
+import { isWindowsPath, rootContains, rootKey } from "./rootPaths";
 // Selection and sums over the detail of the core. Days and hours are local. An
 // unavailable value stays null, never zero; a sum over partial values says so.
 import type { Result } from "./types";
@@ -140,13 +141,13 @@ export interface Data {
 export function projectOf(dir: string, roots: string[]) {
   let best = "";
   for (const raw of roots) {
-    const root = raw.replace(/(?<=.)\/+$/, "");
-    if ((dir === root || dir.startsWith(`${root}/`)) && root.length > best.length) best = root;
+    const root = isWindowsPath(raw) ? raw : rootKey(raw);
+    if (rootContains(root, dir) && rootKey(root).length > rootKey(best).length) best = root;
   }
   return best || dir || noProject;
 }
 
-export const baseName = (path: string) => path.split("/").filter(Boolean).at(-1) ?? path;
+export const baseName = (path: string) => path.split(/[\\/]/).filter(Boolean).at(-1) ?? path;
 
 const compact = new Intl.NumberFormat("pt-BR", { notation: "compact", maximumFractionDigits: 1 });
 const percent = (x: number) => `${(x * 100).toLocaleString("pt-BR", { maximumFractionDigits: 1 })}%`;

@@ -82,6 +82,21 @@ pid_claude() {
   return 1
 }
 
+# Localiza o executável Codex ou seu processo Node entre os descendentes do painel.
+pid_codex() {
+  local p="$1" filho comm linha
+  comm="$(cat "/proc/$p/comm" 2>/dev/null || true)"
+  if [ "$comm" = codex ]; then echo "$p"; return 0; fi
+  if [ "$comm" = node ]; then
+    linha="$(tr "\0" " " <"/proc/$p/cmdline" 2>/dev/null || true)"
+    if [[ "$linha" =~ (^|[/[:space:]])codex([[:space:]]|$) ]] || [[ "$linha" =~ /codex(/|\.js([[:space:]]|$)) ]]; then echo "$p"; return 0; fi
+  fi
+  for filho in $(pgrep -P "$p" 2>/dev/null); do
+    pid_codex "$filho" && return 0
+  done
+  return 1
+}
+
 # Brief mais recente sem relatório .json (o .json vazio é o redirecionamento de quem ainda roda).
 brief_pendente() {
   local f nome melhor=""
@@ -89,25 +104,35 @@ brief_pendente() {
     [ -f "$f" ] || continue
     nome="${f##*/}"
     [ ! -s "$RAIZ/.agentops/reports/${nome%.md}.json" ] || continue
+    ! grep -q '"turn.completed"' "$RAIZ/.agentops/reports/${nome%.md}.jsonl" 2>/dev/null || continue
     [ -n "$melhor" ] && [ ! "$f" -nt "$melhor" ] || melhor="$f"
   done
   [ -z "$melhor" ] || { nome="${melhor##*/}"; echo "${nome%.md}"; }
 }
 
 secao_workers() {
-  local painel pid cmd cwd cpid args ficha brief tempo achou=0 a headless
+  local painel pid cmd cwd cpid args ficha brief tempo achou=0 a headless tipo modelo
   secao "WORKERS"
   while IFS=$'\t' read -r painel pid cmd cwd; do
-    [ "$cmd" = claude ] || continue
+    case "$cmd" in claude|codex|node) ;; *) continue ;; esac
     [ "$cwd" = "$RAIZ" ] || [[ "$cwd" == "$RAIZ"/* ]] || continue
-    achou=1 ficha="" headless=0 args="" tempo="—"
-    if cpid="$(pid_claude "$pid")"; then
+    ficha="" headless=0 args="" tempo="—" tipo="$cmd" modelo="" proximo=0
+    if [ "$cmd" = node ] || [ "$cmd" = codex ]; then
+      cpid="$(pid_codex "$pid")" || continue
+      args="$(tr "\0" " " <"/proc/$cpid/cmdline" 2>/dev/null || true)"
+      tipo=codex
+    fi
+    achou=1
+    if [ "$tipo" = claude ] && cpid="$(pid_claude "$pid")"; then
       while IFS= read -r -d '' a; do
         [ "$a" != -p ] && [ "$a" != --print ] || headless=1
         args+="$a "
       done 2>/dev/null <"/proc/$cpid/cmdline" || true
     fi
-    if [[ "$args" =~ ID:\ *([A-Z][A-Za-z0-9._-]*[A-Za-z0-9]) ]]; then
+    if [ "$tipo" = codex ]; then
+      ficha="$(brief_pendente)"
+      if [[ "$args" =~ (^|[[:space:]])(-m|--model)[[:space:]=]+([^[:space:]]+) ]]; then modelo=" ${BASH_REMATCH[3]}"; fi
+    elif [[ "$args" =~ ID:\ *([A-Z][A-Za-z0-9._-]*[A-Za-z0-9]) ]]; then
       ficha="${BASH_REMATCH[1]}"
     elif [[ "$args" =~ briefs/([A-Za-z0-9._-]+)\.md ]]; then
       ficha="${BASH_REMATCH[1]}"
@@ -116,32 +141,61 @@ secao_workers() {
     fi
     brief="$RAIZ/.agentops/briefs/$ficha.md"
     [ -z "$ficha" ] || [ ! -f "$brief" ] || tempo="$(duracao_curta $(($(agora) - $(stat -c %Y "$brief"))))"
-    printf ' %s●%s %-14s %s%-12s%s %6s\n' "$AZUL" "$ZERA" "${ficha:-(interativo)}" "$CINZA" "$painel" "$ZERA" "$tempo"
+    [ -n "$ficha" ] || { if [ "$tipo" = claude ]; then ficha="Tech Lead"; else ficha="(sem ficha)"; fi; }
+    printf ' %s●%s %-14s %s%-12s%s %6s %s%s\n' "$AZUL" "$ZERA" "$ficha" "$CINZA" "$painel" "$ZERA" "$tempo" "$tipo" "$modelo"
   done < <(tmux list-panes -a -F $'#{session_name}:#{window_index}.#{pane_index}\t#{pane_pid}\t#{pane_current_command}\t#{pane_current_path}' 2>/dev/null || true)
-  [ "$achou" = 1 ] || vazio "nenhum painel claude neste repo"
+  [ "$achou" = 1 ] || vazio "nenhum painel claude/codex neste repo"
 }
 
 # Saída: linhas "R|marca|nome|min|tokens|usd" (6 mais recentes) e uma "T|n|usd|tokens" do dia.
 readonly PY_RELATORIOS='
 import datetime, glob, json, os, sys
+reports = sys.argv[1]
+briefs = os.path.join(os.path.dirname(reports), "briefs")
 itens = []
-for f in glob.glob(os.path.join(glob.escape(sys.argv[1]), "*.json")):
+for f in glob.glob(os.path.join(glob.escape(reports), "*.json")):
+    nome = os.path.basename(f)[:-5]
+    if ".try" in nome: continue
     try:
         m = os.path.getmtime(f)
-        d = json.load(open(f, encoding="utf-8"))
+        with open(f, encoding="utf-8") as entrada: d = json.load(entrada)
         usd = float(d.get("total_cost_usd") or 0)
         tok = int((d.get("usage") or {}).get("output_tokens") or 0)
-        ms = float(d.get("duration_ms") or 0)
+        minutos = "%.1f" % (float(d.get("duration_ms") or 0) / 60000)
         erro = bool(d.get("is_error") or d.get("api_error") or d.get("api_error_status"))
-    except Exception:
+    except (OSError, ValueError, TypeError, AttributeError):
         continue
-    itens.append((m, os.path.basename(f)[:-5], ms, tok, usd, erro))
-itens.sort(reverse=True)
-for m, nome, ms, tok, usd, erro in itens[:6]:
-    print("R|%d|%s|%.1f|%.1f|%.2f" % (erro, nome, ms / 60000, tok / 1000, usd))
+    itens.append((m, nome, minutos, tok, usd, erro))
+for f in glob.glob(os.path.join(glob.escape(reports), "*.jsonl")):
+    nome = os.path.basename(f)[:-6]
+    if ".try" in nome: continue
+    try:
+        m = os.path.getmtime(f)
+        eventos = []
+        with open(f, encoding="utf-8") as entrada:
+            for linha in entrada:
+                try: eventos.append(json.loads(linha))
+                except ValueError: continue
+        concluidos = [e for e in eventos if isinstance(e, dict) and e.get("type") == "turn.completed"]
+        falhou = any(isinstance(e, dict) and e.get("type") == "turn.failed" for e in eventos)
+        try:
+            with open(os.path.join(reports, nome + ".md"), encoding="utf-8") as relatorio: estado = relatorio.read().lstrip()
+        except OSError: estado = ""
+        if falhou or estado.startswith(("BLOCKED", "FAILED")): erro = True
+        elif concluidos and estado.startswith("DONE"): erro = False
+        else: continue
+        tok = int((concluidos[-1].get("usage") or {}).get("output_tokens") or 0) if concluidos else 0
+        try: minutos = "~%.1f" % (max(0, m - os.path.getmtime(os.path.join(briefs, nome + ".md"))) / 60)
+        except OSError: minutos = "—"
+        itens.append((m, nome, minutos, tok, None, erro))
+    except (OSError, ValueError, TypeError, AttributeError):
+        continue
+itens.sort(key=lambda item: item[0], reverse=True)
+for m, nome, minutos, tok, usd, erro in itens[:6]:
+    print("R|%d|%s|%s|%.1f|%s" % (erro, nome, minutos, tok / 1000, "—" if usd is None else "%.2f" % usd))
 hoje = datetime.date.today()
 dia = [i for i in itens if datetime.date.fromtimestamp(i[0]) == hoje]
-print("T|%d|%.2f|%.1f" % (len(dia), sum(i[4] for i in dia), sum(i[3] for i in dia) / 1000))
+print("T|%d|%.2f|%.1f" % (len(dia), sum(i[4] or 0 for i in dia), sum(i[3] for i in dia) / 1000))
 '
 
 secao_execucoes() {

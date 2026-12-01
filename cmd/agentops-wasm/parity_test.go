@@ -395,3 +395,20 @@ func TestParityState(t *testing.T) {
 		})
 	}
 }
+
+
+func TestWindowsParity(t *testing.T) {
+ d := newDirs(t)
+ root := `C:\Users\Example\repos\demo-game`
+ req := d.request(config.PolicyMetadata)
+ req.Projects[0].Roots = []string{root}
+ files := map[string]string{}
+ for _, f := range []struct{ fixture, dest string }{
+  {"claude/windows.jsonl", filepath.Join(d.claude, "projects", "C--Users-Example-repos-demo-game", "windows.jsonl")},
+  {"codex/windows.jsonl", filepath.Join(d.codex, "sessions", "2026", "11", "20", "rollout-windows.jsonl")},
+ } {
+  b, err := os.ReadFile(filepath.Join("..", "..", "testdata", f.fixture)); if err != nil { t.Fatal(err) }; files[f.dest] = string(b)
+ }
+ got := parity(t, d, []step{{Files: files, Request: req}})[0]
+ if len(got.Errors) != 0 || got.Claude.Inserted == 0 || got.Codex.Inserted == 0 { t.Fatalf("import: errors=%v claude=%+v codex=%+v", got.Errors, got.Claude, got.Codex) }
+}

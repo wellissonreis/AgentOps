@@ -78,7 +78,7 @@ describe("without data", () => {
     }
     expect(screen.queryByRole("group", { name: "Filtros" })).toBeNull();
     expect(screen.getByText("Nenhuma pasta selecionada.")).toBeTruthy();
-    expect(screen.getByText(/wsl\.localhost/)).toBeTruthy();
+    expect(screen.getByText(/wsl\.localhost.*\.claude/)).toBeTruthy();
     expect(screen.getByText(/confiar no código/)).toBeTruthy();
     expect(analyzeButton().disabled).toBe(true);
     expect(analyzeButton().title).toBe("Selecione a pasta de logs no passo 1.");

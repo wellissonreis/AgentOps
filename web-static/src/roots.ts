@@ -33,14 +33,25 @@ async function firstCwd(provider: Provider, file: File): Promise<string | undefi
 
 /** Claude names the project folder after its root: prefer that ancestor. */
 function claudeRoot(cwd: string, dir: string): string {
-  for (let p = cwd; p.length > 1; p = p.slice(0, p.lastIndexOf("/"))) {
-    if (encode(p) === dir) return p;
+  const windows = isWindows(cwd);
+  for (let p = cwd; p.length > 1;) {
+    if (windows ? encode(p).toLowerCase() === dir.toLowerCase() : encode(p) === dir) return p;
+    const end = Math.max(p.lastIndexOf("/"), windows ? p.lastIndexOf("\\") : -1);
+    if (end <= 0) break;
+    p = p.slice(0, end);
   }
   return cwd;
 }
 
 // The core refuses roots as broad as a home directory or above.
-const tooBroad = (p: string) => p === "/" || p === "/home" || p === "/Users";
+const isWindows = (p: string) => /^[a-z]:[\\/]/i.test(p) || /^[\\/]{2}[^\\/]+[\\/][^\\/]+/.test(p);
+const tooBroad = (p: string) => {
+  if (!isWindows(p)) return p === "/" || p === "/home" || p === "/Users";
+  const s = p.replace(/\\/g, "/").toLowerCase();
+  const rest = s.startsWith("//") ? s.slice(2).split("/").slice(2) : s.slice(3).split("/");
+  const parts = rest.filter(Boolean).filter((part) => part !== ".");
+  return parts.length === 0 || (parts[0] === "users" && parts.length <= 2);
+};
 
 export async function detectRoots(
   sources: Source[],
@@ -64,7 +75,7 @@ export async function detectRoots(
       }
       if (!cwd) continue;
       if (s.provider === "claude") cwd = claudeRoot(cwd, rel.split("/")[0]);
-      if (!cwd.startsWith("/") || cwd.split("/").includes("..")) unsupported.add(cwd);
+      if ((!cwd.startsWith("/") && !isWindows(cwd)) || cwd.split(/[\\/]/).includes("..")) unsupported.add(cwd);
       else if (!tooBroad(cwd)) roots.add(cwd);
     }
   }

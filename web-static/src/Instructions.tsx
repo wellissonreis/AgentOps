@@ -8,14 +8,14 @@ export function Instructions() {
         </thead>
         <tbody>
           <tr><td>Linux / macOS</td><td><code>~/.claude/projects</code><br /><code>~/.claude-conta2/projects</code> (segunda conta)</td><td><code>~/.codex/sessions</code></td></tr>
-          <tr><td>WSL, navegador no Windows</td><td><code>\\wsl.localhost\Ubuntu\home\SEU_USUARIO\.claude\projects</code><br /><code>\\wsl$\Ubuntu\home\SEU_USUARIO\.claude-conta2\projects</code></td><td><code>\\wsl$\Ubuntu\home\SEU_USUARIO\.codex\sessions</code></td></tr>
+          <tr><td>Windows nativo</td><td><code>%USERPROFILE%\.claude\projects</code><br /><code>C:\Users\SEU_USUARIO\.claude\projects</code></td><td><code>%USERPROFILE%\.codex\sessions</code></td></tr>
+          <tr><td>WSL, navegador no Windows</td><td><code>\\wsl.localhost\Ubuntu\home\SEU_USUARIO\.claude\projects</code><br /><code>\\wsl$\Ubuntu\home\SEU_USUARIO\.claude-conta2\projects</code></td><td><code>\\wsl.localhost\Ubuntu\home\SEU_USUARIO\.codex\sessions</code><br /><code>\\wsl$\Ubuntu\home\SEU_USUARIO\.codex\sessions</code></td></tr>
         </tbody>
       </table>
       <ul>
         <li>Troque <code>Ubuntu</code> pelo nome da sua distribuição (<code>wsl -l</code>) e cole o caminho na barra de endereço do seletor.</li>
-        <li>Pastas que começam com ponto ficam ocultas: <kbd>Ctrl</kbd>+<kbd>H</kbd> no Linux, <kbd>Cmd</kbd>+<kbd>Shift</kbd>+<kbd>.</kbd> no macOS.</li>
+        <li>Pastas ocultas: no Explorer, escolha “Exibir → Itens ocultos”; no Linux, <kbd>Ctrl</kbd>+<kbd>H</kbd>; no macOS, <kbd>Cmd</kbd>+<kbd>Shift</kbd>+<kbd>.</kbd>.</li>
         <li>Adicione uma pasta de cada vez. Prefira as subpastas acima, não a pasta pessoal.</li>
-        <li>Logs gravados pelo Windows nativo (caminhos <code>C:\…</code>) ainda não são suportados.</li>
       </ul>
     </details>
   );

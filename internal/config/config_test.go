@@ -146,3 +146,25 @@ func TestNew(t *testing.T) {
 		}
 	}
 }
+
+
+func TestWindowsAuthorization(t *testing.T) {
+ tests := []struct{ root, cwd string; ok bool }{
+  {`C:\Users\x\repos\a`, `c:/USERS/X/repos/A/sub`, true},
+  {`C:\Users\x\repos\a`, `C:\Users\x\repos\ab`, false},
+  {`C:\Users\x\repos\a`, `D:\Users\x\repos\a`, false},
+  {`C:\Users\x\repos\a`, `C:\Users\x\repos\a\..\b`, false},
+  {`\\Server\Share\repos\a`, `//server/share/REPOS/A/sub`, true},
+  {`\\Server\Share\repos\a`, `\\server\other\repos\a`, false},
+  {`/tmp/AgentOps`, `/tmp/agentops`, false},
+ }
+ for _, tc := range tests {
+  c, err := New(Config{Projects: []Project{project("demo", tc.root)}})
+  if err != nil { t.Errorf("root %q: %v", tc.root, err); continue }
+  _, err = c.Authorize(tc.cwd, "claude", "claude2")
+  if (err == nil) != tc.ok { t.Errorf("%q / %q: %v", tc.root, tc.cwd, err) }
+ }
+ for _, root := range []string{`C:\`, `C:\Users`, `c:/users/x`, `\\server\share`, `\\server\share\Users\x`} {
+  if _, err := New(Config{Projects: []Project{project("demo", root)}}); err == nil { t.Errorf("broad root accepted: %q", root) }
+ }
+}

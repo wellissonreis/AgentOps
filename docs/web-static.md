@@ -140,9 +140,10 @@ Não guarda os arquivos de log nem o conteúdo (política `metadata`).
 | Sistema | Claude Code | Codex CLI |
 |---|---|---|
 | Linux / macOS | `~/.claude/projects`, `~/.claude-conta2/projects` | `~/.codex/sessions` |
+| Windows nativo | `%USERPROFILE%\.claude\projects` (`C:\Users\SEU_USUARIO\.claude\projects`) | `%USERPROFILE%\.codex\sessions` |
 | WSL pelo Windows | `\\wsl$\<distro>\home\<usuário>\.claude\projects` (ou `\\wsl.localhost\…`) | `\\wsl$\<distro>\home\<usuário>\.codex\sessions` |
 
-Pastas ocultas: `Ctrl+H` (Linux), `Cmd+Shift+.` (macOS).
+Pastas ocultas: Explorer: **Exibir → Itens ocultos**; `Ctrl+H` (Linux), `Cmd+Shift+.` (macOS).
 
 ## Garantias e limites de confiança
 - Filtro de caminhos (`src/paths.ts`): só `projects/<projeto>/<sessão>.jsonl`, `…/<sessão>/subagents/agent-*.jsonl` e `sessions/**/rollout-*.jsonl` são abertos. Com `<input webkitdirectory>` o navegador entrega a lista de todos os arquivos, mas os demais não são lidos. Com `showDirectoryPicker`, dentro de uma pasta que tem `projects/` ou `sessions/` o resto nem é percorrido.
@@ -174,7 +175,6 @@ Para Chrome, Edge, Firefox e Safari, no Linux, macOS e Windows+WSL: (1) escolher
 | `showDirectoryPicker` real | **não testado** (só handle simulado) |
 
 ## Pendências do núcleo/API (não alterados nesta ficha)
-- Caminhos Windows (`C:\…`) não são aceitos como raiz.
 - `by_day` do relatório sai em UTC; a página usa o `detail` e o fuso local.
 - O núcleo guarda o primeiro uso visto de cada `message.id` do Claude; o protótipo de referência usava o maior output entre as linhas repetidas. Não verificado em logs reais se diferem.
 - O branch das sessões Claude exigiu a única mudança em `internal/` da AO-17: `gitBranch` vai como metadado do evento de uso (`internal/ingest/claude/parse.go`).

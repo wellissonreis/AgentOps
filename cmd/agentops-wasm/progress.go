@@ -85,7 +85,11 @@ func (t *tracker) listClaude(cfg *config.Config, dir, account string) {
 	}
 	for _, d := range dirs {
 		if !d.IsDir() || !slices.ContainsFunc(prefixes, func(p string) bool {
-			return d.Name() == p || strings.HasPrefix(d.Name(), p+"-")
+			name := d.Name()
+			if (len(p) >= 3 && p[1:3] == "--") || strings.HasPrefix(p, "--") {
+				name, p = strings.ToLower(name), strings.ToLower(p)
+			}
+			return name == p || strings.HasPrefix(name, p+"-")
 		}) {
 			continue
 		}

@@ -235,3 +235,8 @@ describe("day × day", () => {
     expect(dayRows(data, "7", days[3], { ...noFilters, project: "/r/lib" }).map((r) => r.total).slice(0, 3)).toEqual([0, 1000, 0]);
   });
 });
+
+
+it("groups Windows sessions under the original selected root", () => {
+  expect(projectOf("c:/users/x/repos/app/sub", ["C:\\Users\\X\\repos\\app"])).toBe("C:\\Users\\X\\repos\\app");
+});

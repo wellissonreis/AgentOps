@@ -2,6 +2,7 @@
 // the same store. Mounts, call order and allowlist depend only on what was
 // selected, never on the order of selection: a saved state is reused only under
 // the same allowlist, and its read cursors are keyed by the mounted paths.
+import { isWindowsPath, rootContains, rootKey } from "./rootPaths";
 import type { Source } from "./select";
 import type { Provider, Request, Response, Result } from "./types";
 
@@ -12,8 +13,12 @@ const compare = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 
 /** Drops roots inside another one: same authorization, and a new subfolder keeps the allowlist. */
 const outermost = (roots: string[]) => {
-  const all = [...new Set(roots.map((r) => r.replace(/(?<=.)\/+$/, "")))].sort();
-  return all.filter((r) => !all.some((o) => o !== r && r.startsWith(`${o}/`)));
+  const unique = new Map<string, string>();
+  for (const r of roots.map((raw) => isWindowsPath(raw) ? raw : rootKey(raw)).sort()) {
+    if (!unique.has(rootKey(r))) unique.set(rootKey(r), r);
+  }
+  const all = [...unique.values()];
+  return all.filter((r) => !all.some((o) => o !== r && rootContains(o, r)));
 };
 
 export function buildRequests(sources: Source[], roots: string[]) {
