@@ -49,7 +49,7 @@ export function StoredData() {
         mesmo que o log saia da seleção; use “Apagar dados lembrados” para recomeçar. Desmarcar “Lembrar” não apaga o que já foi guardado.
       </p>
       <p>
-        Mesmo sem “Lembrar”, ficam no localStorage o que você digitar na página: os intervalos de “Comparar”, os preços por modelo e as suas
+        Mesmo sem “Lembrar”, ficam no localStorage o que você digitar na página: os dias e intervalos de “Comparar”, os preços por modelo e as suas
         avaliações (estrelas, etiqueta e nota, ligadas ao ID da sessão).
       </p>
     </>

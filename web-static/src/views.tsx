@@ -502,7 +502,7 @@ export function Settings({ data, prices, setPrices, erase }: ViewProps) {
         <StoredData />
         <p>
           <button onClick={erase}>Apagar dados lembrados</button>{" "}
-          <span className="muted small">Apaga o resultado lembrado e também os preços, intervalos e avaliações deste navegador.</span>
+          <span className="muted small">Apaga o resultado lembrado e também os preços, dias e intervalos comparados e avaliações deste navegador.</span>
         </p>
       </div>
     </>

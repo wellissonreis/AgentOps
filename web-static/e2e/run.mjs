@@ -1,5 +1,5 @@
 // Headless Chromium over the built page (npm run build first): the totals must
-// equal those of the native binary, A × B the manual sum of its days, and
+// equal those of the native binary, day × day and A × B the manual sum of days, and
 // nothing may leave localhost.
 // CHROMIUM=<executable> overrides the browser; E2E_SHOT=<dir> saves screenshots.
 import assert from "node:assert/strict";
@@ -222,8 +222,57 @@ try {
   await page.getByRole("tooltip").waitFor();
   await shot("3-consumo");
 
-  // A × B against the manual sum of the native days.
+  // Day × day (the default) against the native days. The last two days with data,
+  // unless the clock of this machine is on one of the fixture days.
   await open(page, "comparar");
+  const pressed = (name) => page.getByRole("button", { name, exact: true }).getAttribute("aria-pressed");
+  assert.equal(await pressed("Dia × Dia"), "true");
+  const dated = native.days.filter((d) => d.tokens.samples > 0).map((d) => d.key).filter((k) => /^\d{4}-/.test(k)).sort();
+  const [previous, last] = dated.slice(-2);
+  const first = page.locator('input[aria-label="Primeiro dia"]'), second = page.locator('input[aria-label="Segundo dia"]');
+  assert.deepEqual([await first.inputValue(), await second.inputValue()], [previous, last]);
+  const nativeDay = (key, f) => native.days.find((d) => d.key === key)?.tokens[f] ?? null;
+  const cell = async (locator) => {
+    const v = await locator.getAttribute("data-value");
+    return v === null ? null : Number(v);
+  };
+  const indicatorOf = (key, col) => page.locator(`table[aria-label=Indicadores] tr[data-row="${key}"] td[data-col="${col}"]`);
+  async function sameDays(a, b) {
+    assert.deepEqual([await first.inputValue(), await second.inputValue()], [a, b]);
+    for (const [col, key] of [["a", a], ["b", b]])
+      if (dated.includes(key)) {
+        assert.equal(await cell(indicatorOf("total", col)), nativeDay(key, "input_total"), key);
+        assert.equal(await cell(indicatorOf("output", col)), nativeDay(key, "output_total"), key);
+      }
+  }
+  await sameDays(previous, last);
+  const dm = (k) => `${k.slice(8)}/${k.slice(5, 7)}`;
+  const phrase = await page.getByRole("heading", { level: 1 }).innerText();
+  assert.match(phrase, new RegExp(`^No dia ${dm(previous)} você gastou .+ de input, .+ em ${dm(last)} \\(.+\\)\\.$`));
+  await shot("4a-dia");
+  const shift = (k, n) => new Date(Date.parse(`${k}T00:00:00Z`) + n * 864e5).toISOString().slice(0, 10);
+  for (const [name, input, key] of [["Primeiro dia", first, previous], ["Segundo dia", second, last]]) {
+    await page.getByRole("button", { name: `${name}: um dia antes` }).click();
+    assert.equal(await input.inputValue(), shift(key, -1));
+    await page.getByRole("button", { name: `${name}: um dia depois` }).click();
+    assert.equal(await input.inputValue(), key);
+  }
+  await page.getByRole("button", { name: "Trocar os dias" }).click();
+  await sameDays(last, previous);
+  // Every day of the table equals the native one; a click compares it with the day before.
+  await page.getByRole("combobox", { name: "Dias mostrados" }).selectOption("all");
+  const dayRows = page.getByRole("table", { name: "Dia a dia" }).locator("tbody tr");
+  for (const key of dated) {
+    const row = page.locator(`table[aria-label="Dia a dia"] tr[data-row="${key}"]`);
+    assert.equal(await cell(row.locator('td[data-col="total"]')), nativeDay(key, "input_total"), key);
+    assert.equal(await cell(row.locator('td[data-col="output"]')), nativeDay(key, "output_total"), key);
+  }
+  assert.ok((await dayRows.count()) > dated.length);
+  await page.locator(`table[aria-label="Dia a dia"] tr[data-row="${dated[1]}"]`).click();
+  await sameDays(shift(dated[1], -1), dated[1]);
+  assert.equal(await page.evaluate(() => localStorage.getItem("agentops.cmpDays")), JSON.stringify({ a: shift(dated[1], -1), b: dated[1] }));
+
+  await page.getByRole("button", { name: "Comparar períodos" }).click();
   const intervals = { A: ["2026-01-01", "2026-01-02"], B: ["2026-11-20", "2026-11-20"] };
   for (const [name, [from, to]] of Object.entries(intervals)) {
     await page.getByLabel(`Fim de ${name}`).fill(to);
@@ -294,9 +343,13 @@ try {
   await page.emulateMedia({ colorScheme: "dark" });
   for (const h of ["visao", "comparar", "consumo", "sessoes", "avaliacoes", "projetos", "fontes", "ajustes"]) {
     await open(page, h);
-    await page.waitForTimeout(50);
-    const width = await page.evaluate(() => document.documentElement.scrollWidth);
-    assert.ok(width <= 390, `${h}: ${width}px wide`);
+    // Both modes of the comparison.
+    for (const mode of h === "comparar" ? ["Comparar períodos", "Dia × Dia"] : [null]) {
+      if (mode) await page.getByRole("button", { name: mode, exact: true }).click();
+      await page.waitForTimeout(50);
+      const width = await page.evaluate(() => document.documentElement.scrollWidth);
+      assert.ok(width <= 390, `${h} ${mode}: ${width}px wide`);
+    }
     if (h === "comparar") await shot("9-estreito-escuro");
   }
   await page.setViewportSize({ width: 1280, height: 900 });

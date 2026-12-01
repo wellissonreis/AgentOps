@@ -25,7 +25,7 @@ Sem dados analisados só existe a aba **Fontes**: as outras abas e os filtros n�
 | Aba | Conteúdo |
 |---|---|
 | `#visao` | Input total, composição do cache, KPIs, gráfico por dia, sessões que mais gastaram, projetos |
-| `#comparar` | Intervalo A × intervalo B |
+| `#comparar` | Dia × Dia (padrão), com tabela dia a dia; “Comparar períodos”: intervalo A × intervalo B |
 | `#consumo` | Série diária com métrica, tabelas por dia, modelo e conta, mapa dia da semana × hora |
 | `#sessoes` | Busca, ordenação e detalhe (contexto por requisição, ferramentas e erros, alertas, avaliação) |
 | `#avaliacoes` | Nota automática 0–100, estrelas, etiqueta e nota pessoal, input por prompt bem × mal avaliadas |
@@ -41,7 +41,8 @@ Os filtros de período, projeto, modelo e conta (`provedor/conta`) valem em toda
 - Projeto de uma sessão: a raiz marcada mais profunda que contém o diretório dela (o mais curto observado); sem raiz, o próprio diretório.
 - Sob o filtro de modelo, prompts, ferramentas e compactações (que não têm modelo) são os das sessões que usaram o modelo.
 - Nota automática: sobre a sessão inteira, qualquer que seja o filtro. 100 menos: maior contexto >180 mil (25) ou >140 mil (12); compactações (8 cada, até 24); cache <80% com mais de 50 mil de input (15); mais de 10% de erros em 10+ chamadas (15); mais de 2,5 milhões de input por prompt (12); subagentes acima de 30% do input (5).
-- Comparar: média diária = input total ÷ dias de calendário do intervalo. Atalhos contam a partir de hoje ou, se não houver dados até hoje, do último dia com dados; semana começa na segunda; "mês" compara até o mesmo dia do mês anterior. Variação em % (p.p. na fatia do cache); "novo" quando A = 0. Vermelho piorou, azul melhorou; contagens e cache lido são neutros.
+- Comparar, Dia × Dia: padrão ontem × hoje ou, se hoje não tiver dados, os dois últimos dias com dados. A frase mede o primeiro dia contra o segundo (% sobre o segundo); a coluna de variação dos indicadores mede o segundo contra o primeiro. "Dia a dia" lista os dias de calendário (7, 30 por padrão, 90 ou tudo) até hoje ou o último dia com dados, cada um contra o dia anterior; clicar numa linha compara o anterior com ele.
+- Comparar períodos: média diária = input total ÷ dias de calendário do intervalo. Atalhos contam a partir de hoje ou, se não houver dados até hoje, do último dia com dados; semana começa na segunda; "mês" compara até o mesmo dia do mês anterior. Variação em % (p.p. na fatia do cache); "novo" quando A = 0. Vermelho piorou, azul melhorou; contagens e cache lido são neutros.
 - Custo: preços informados em Ajustes (US$ por milhão). "*": há requisição sem preço ou sem o campo (input sem cache do Codex quando há cache gravado, por exemplo).
 - "—" é não informado, nunca zero; "*" em tokens é soma parcial.
 
@@ -73,7 +74,7 @@ Sempre `metadata`, enviada explicitamente ao núcleo. A página não oferece a p
 ## Lembrar e reimportar
 Desligado por padrão e nada dos logs é gravado sem marcar (a abertura da página cria um banco IndexedDB vazio, só para consultar). Marcado, a página grava no IndexedDB `agentops`, numa única transação, o resultado agregado e o estado do núcleo (`agentopsSaveState`; `null` mantém o já gravado). Na análise seguinte o estado volta por `agentopsLoadState` e só o que mudou é lido. A caixa continua marcada enquanto houver dados salvos; desmarcá-la não os apaga. "Apagar dados lembrados" (Ajustes) remove o banco inteiro e as chaves `agentops.*` do localStorage, e volta a só Fontes.
 
-No localStorage, mesmo sem "Lembrar", fica o que o usuário digita: intervalos comparados (`agentops.cmp`), preços (`agentops.prices`) e avaliações (`agentops.ratings`, por `provedor/conta/ID da sessão`).
+No localStorage, mesmo sem "Lembrar", fica o que o usuário digita: dias e intervalos comparados e o modo (`agentops.cmpDays`, `agentops.cmp`, `agentops.cmpMode`), preços (`agentops.prices`) e avaliações (`agentops.ratings`, por `provedor/conta/ID da sessão`).
 
 Resultado ou estado lembrados por uma versão anterior da página não são usados: ela pede nova análise e lê tudo de novo (registros de logs que não existem mais se perdem).
 
@@ -115,7 +116,7 @@ Pastas ocultas: `Ctrl+H` (Linux), `Cmd+Shift+.` (macOS).
 npm test                    # filtro de caminhos, seleção, raízes, montagens, fs, IndexedDB, progresso, agg, comparação, abas
 npm run build && npm run e2e   # Chromium headless; CHROMIUM=<exe> e E2E_SHOT=<png> opcionais
 ```
-O e2e usa fixtures **sintéticas** de `testdata/` (mais uma cópia da sessão Claude deslocada um dia), compara com `agentops import` + `export` nativos (totais, dia, modelo, sessão; A × B = soma manual dos dias), verifica o estado só com Fontes, as abas, 390 px sem rolagem horizontal, que a barra só avança e chega a 100%, que nada dos logs é gravado sem opt-in, reimporta do estado salvo depois de recarregar (em outra ordem de seleção), apaga, exige zero requisições fora do servidor local e confirma o bloqueio do CSP na página e em worker `blob:` (com controle sem CSP). Precisa de `unzip` e do headless shell em `~/.cache/ms-playwright`.
+O e2e usa fixtures **sintéticas** de `testdata/` (mais uma cópia da sessão Claude deslocada um dia), compara com `agentops import` + `export` nativos (totais, dia, modelo, sessão; Dia × Dia padrão, setas, clique na tabela dia a dia; dias e A × B = soma manual dos dias), verifica o estado só com Fontes, as abas, 390 px sem rolagem horizontal, que a barra só avança e chega a 100%, que nada dos logs é gravado sem opt-in, reimporta do estado salvo depois de recarregar (em outra ordem de seleção), apaga, exige zero requisições fora do servidor local e confirma o bloqueio do CSP na página e em worker `blob:` (com controle sem CSP). Precisa de `unzip` e do headless shell em `~/.cache/ms-playwright`.
 
 Com logs reais, sobre uma cópia temporária (da raiz do repositório; só imprime contagens e tempos):
 ```sh

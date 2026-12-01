@@ -1,5 +1,5 @@
 // What the page keeps in localStorage because the user typed it: ratings, prices
-// and the compared intervals. Nothing from the logs except session IDs.
+// and the compared days and intervals. Nothing from the logs except session IDs.
 const prefix = "agentops.";
 
 export function read<T>(key: string, fallback: T): T {

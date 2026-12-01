@@ -1,5 +1,6 @@
-// Two ranges of local days side by side: the shortcuts and the indicators.
+// Two local days, or two ranges of them, side by side.
 import { addDays, agg, dayKey, input, parseDay, span, T, value, type Agg, type Data, type Filters, type Prices } from "./data";
+import { c, pct, shortDay } from "./format";
 
 export interface Intervals {
   a1: string;
@@ -174,4 +175,86 @@ export function aligned(data: Data, c: Intervals, filters: Filters, prices: Pric
     };
   });
   return { a, b, days };
+}
+
+// --- day × day ---
+export interface Days {
+  a: string;
+  b: string;
+}
+
+/** Yesterday × today, or the last two days with data when today has none. */
+export function defaultDays(data: Data, now = new Date()): Days {
+  const today = dayKey(now);
+  // Requests come ordered by time.
+  const used = [...new Set(data.requests.flatMap((r) => (r.day && r.day <= today ? [r.day] : [])))];
+  const b = used.at(-1) ?? today;
+  return { a: b === today ? addDays(b, -1) : (used.at(-2) ?? addDays(b, -1)), b };
+}
+
+/** "30/11", with the year when the two days are of different years. */
+export function dayNames({ a, b }: Days): [string, string] {
+  const name = (d: string) => (a.slice(0, 4) === b.slice(0, 4) ? shortDay(d) : `${shortDay(d)}/${d.slice(0, 4)}`);
+  return [name(a), name(b)];
+}
+
+/** The conclusion about the input of the first day against the second. */
+export function dayHeadline(days: Days, a: Summary, b: Summary) {
+  const [x, y] = dayNames(days);
+  if (!a.requests && !b.requests) return `Não houve uso em ${x} nem em ${y}.`;
+  const unknown = [a.total === null && x, b.total === null && y].filter(Boolean);
+  if (unknown.length) return `Input total não informado em ${unknown.join(" e ")}.`;
+  const spent = (s: Summary) => `você gastou ${c(s.total)} de input`;
+  if (!b.requests) return `No dia ${x} ${spent(a)}; em ${y} não houve uso.`;
+  if (!a.requests) return `No dia ${x} não houve uso; em ${y} ${spent(b)}.`;
+  const diff = a.total === b.total ? 0 : ((a.total! - b.total!) / b.total!) * 100;
+  const than =
+    Math.abs(diff) < 0.05 ? "o mesmo que"
+    : !Number.isFinite(diff) ? "mais que"
+    : `${decimal(Math.abs(diff))}% ${diff > 0 ? "a mais" : "a menos"} que`;
+  return `No dia ${x} ${spent(a)}, ${than} em ${y} (${c(b.total)}).`;
+}
+
+export function dayDetail(days: Days, a: Summary, b: Summary) {
+  const [x, y] = dayNames(days);
+  const of = (s: Summary, text: string) => (s.requests ? text : "sem uso");
+  return `Output: ${of(a, c(a.output))} em ${x} e ${of(b, c(b.output))} em ${y}. Input vindo do cache: ${of(a, pct(a.cacheShare))} em ${x} e ${of(b, pct(b.cacheShare))} em ${y}.`;
+}
+
+export const dayPeriods = [
+  ["7", "Últimos 7 dias"],
+  ["30", "Últimos 30 dias"],
+  ["90", "Últimos 90 dias"],
+  ["all", "Tudo"],
+] as const;
+export type DayPeriod = (typeof dayPeriods)[number][0];
+
+/** Every calendar day of the period up to ref, the newest first, each against the day before it. */
+export function dayRows(data: Data, period: DayPeriod, ref: string, filters: Filters, limit = 1100) {
+  const first = data.requests.find((r) => r.day)?.day ?? ref;
+  const from = period === "all" ? (first < ref ? first : ref) : addDays(ref, 1 - Number(period));
+  // All data up to ref is read, so that the first day also has the one before it.
+  const to = period === "all" && data.lastDay && data.lastDay > ref ? data.lastDay : ref;
+  const { days } = agg(data, addDays(from, -1), to, filters);
+  const total = (day: string) => {
+    const s = days.get(day);
+    return s ? value(s, T.total) : 0;
+  };
+  return Array.from({ length: Math.min(span(from, to), limit) }, (_, i) => {
+    const day = addDays(to, -i);
+    const previous = addDays(day, -1);
+    const s = days.get(day);
+    const read = s ? value(s, T.read) : null;
+    const now = total(day);
+    const before = total(previous);
+    return {
+      day,
+      previous,
+      used: !!s,
+      total: now,
+      output: s ? value(s, T.output) : 0,
+      cacheShare: now && read !== null ? read / now : null,
+      change: !s && !days.has(previous) ? change(null, null, 1) : change(before, now, 1),
+    };
+  });
 }

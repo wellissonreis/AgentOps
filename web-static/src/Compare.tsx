@@ -1,7 +1,12 @@
 import { useState } from "react";
 import { Bars, Swatch } from "./charts";
-import { aligned, breakdown, change, headline, indicators, missing, ordered, preset, presets, referenceDay, summary, swap, validDay, type Change, type Intervals } from "./compare";
-import { c, dayLabel, formats, n } from "./format";
+import {
+  aligned, breakdown, change, dayDetail, dayHeadline, dayNames, dayPeriods, dayRows, defaultDays, headline, indicators, missing,
+  ordered, preset, presets, referenceDay, summary, swap, validDay,
+  type Change, type DayPeriod, type Days, type Intervals, type Summary,
+} from "./compare";
+import { addDays, agg, type Agg } from "./data";
+import { c, dayLabel, formats, longDay, n, pct } from "./format";
 import { read, write } from "./local";
 import type { ViewProps } from "./views";
 
@@ -9,6 +14,12 @@ const stored = (): Intervals | null => {
   const v = read<Intervals | null>("cmp", null);
   return v && [v.a1, v.a2, v.b1, v.b2].every(validDay) ? v : null;
 };
+const storedDays = (): Days | null => {
+  const v = read<Days | null>("cmpDays", null);
+  return v && validDay(v.a) && validDay(v.b) ? v : null;
+};
+const modes = [["dia", "Dia × Dia"], ["periodos", "Comparar períodos"]] as const;
+type Mode = (typeof modes)[number][0];
 
 /** Keeps what is being typed; only a complete date is applied. */
 function DateInput({ label, value, onChange }: { label: string; value: string; onChange(v: string): void }) {
@@ -28,7 +39,162 @@ function DateInput({ label, value, onChange }: { label: string; value: string; o
 const range = (from: string, to: string) => (from === to ? dayLabel(from) : `${dayLabel(from)} a ${dayLabel(to)}`);
 const Delta = ({ d }: { d: Change }) => <td className={`num ${d.tone}`} data-col="d">{d.text}</td>;
 
-export function Compare({ data, filters, prices, projectLabel }: ViewProps) {
+interface IndicatorsProps {
+  A: Summary;
+  B: Summary;
+  a: Agg;
+  b: Agg;
+  columns: [string, string];
+  /** Says which way the change goes, when the columns do not. */
+  direction?: string;
+}
+
+function Indicators({ A, B, a, b, columns, direction }: IndicatorsProps) {
+  return (
+    <div className="panel">
+      <h2>Indicadores</h2>
+      <div className="scroll">
+        <table aria-label="Indicadores" className="tight">
+          <thead>
+            <tr><th>Indicador</th><th className="num">{columns[0]}</th><th className="num">{columns[1]}</th><th className="num">Variação</th></tr>
+          </thead>
+          <tbody>
+            {indicators.map(({ key, label, format, worse }) => (
+              <tr key={key} data-row={key}>
+                <th scope="row">{label}</th>
+                {([["a", A[key], a], ["b", B[key], b]] as const).map(([col, v, of]) => {
+                  const without = missing(of, key);
+                  return (
+                    <td
+                      key={col} className="num" data-col={col} data-value={v ?? undefined}
+                      title={v === null ? "não informado" : without ? `${n(v)} · soma parcial: ${without} de ${of.total.n} amostras sem o campo` : String(v)}
+                    >
+                      {formats[format](v)}
+                      {without ? "*" : ""}
+                    </td>
+                  );
+                })}
+                <Delta d={change(A[key], B[key], worse, format === "percent")} />
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <p className="muted small">
+        {direction}
+        Vermelho: piorou (mais gasto, menos cache ou nota menor). Azul: melhorou. “*”: soma parcial.
+        {(a.cost.partial && A.cost !== null) || (b.cost.partial && B.cost !== null) ? " O custo é parcial: há requisições sem preço." : ""}
+      </p>
+    </div>
+  );
+}
+
+export function Compare(props: ViewProps) {
+  const [mode, setMode] = useState<Mode>(() => (read<string>("cmpMode", "dia") === "periodos" ? "periodos" : "dia"));
+  return (
+    <>
+      <div className="seg" role="group" aria-label="Modo de comparação">
+        {modes.map(([id, label]) => (
+          <button
+            key={id} aria-pressed={mode === id}
+            onClick={() => {
+              setMode(id);
+              write("cmpMode", id);
+            }}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+      {mode === "dia" ? <ByDay {...props} /> : <ByPeriod {...props} />}
+    </>
+  );
+}
+
+function ByDay({ data, filters, prices }: ViewProps) {
+  const [chosen, setChosen] = useState<Days | null>(storedDays);
+  const [period, setPeriod] = useState<DayPeriod>("30");
+  // Without a choice of the user, the default follows the data.
+  const days = chosen ?? defaultDays(data);
+  const apply = (next: Days) => {
+    setChosen(next);
+    write("cmpDays", next);
+  };
+  const a = agg(data, days.a, days.a, filters, prices);
+  const b = agg(data, days.b, days.b, filters, prices);
+  const A = summary(a, days.a, days.a);
+  const B = summary(b, days.b, days.b);
+  const names = dayNames(days);
+  const rows = dayRows(data, period, referenceDay(data.lastDay), filters);
+  const pick = (next: Days) => {
+    apply(next);
+    document.documentElement.scrollTop = 0;
+  };
+  const card = (key: keyof Days, name: string, s: Summary, tone: string) => (
+    <div className="panel day" role="group" aria-label={name}>
+      <div className="lbl"><Swatch tone={tone} /> {name} · {longDay(days[key])}</div>
+      <div className="stepper">
+        <button aria-label={`${name}: um dia antes`} onClick={() => apply({ ...days, [key]: addDays(days[key], -1) })}>◀</button>
+        <DateInput label={name} value={days[key]} onChange={(v) => apply({ ...days, [key]: v })} />
+        <button aria-label={`${name}: um dia depois`} onClick={() => apply({ ...days, [key]: addDays(days[key], 1) })}>▶</button>
+      </div>
+      {s.requests ? (
+        <>
+          <div className="big" data-total={`day_${key}`} data-value={s.total ?? undefined} title={n(s.total)}>{c(s.total)}</div>
+          <div className="muted small">de input</div>
+          <div>Output {c(s.output)} · cache {pct(s.cacheShare)} · {n(s.requests)} {s.requests === 1 ? "requisição" : "requisições"}</div>
+        </>
+      ) : (
+        <div className="big muted">sem uso</div>
+      )}
+    </div>
+  );
+  return (
+    <>
+      <h1>{dayHeadline(days, A, B)}</h1>
+      <p data-testid="detail">{dayDetail(days, A, B)}</p>
+      <p className="muted small">Os filtros de projeto, modelo e conta valem aqui.</p>
+      <div className="versus">
+        {card("a", "Primeiro dia", A, "s-a")}
+        <button aria-label="Trocar os dias" onClick={() => apply({ a: days.b, b: days.a })}>⇄ Trocar</button>
+        {card("b", "Segundo dia", B, "s-b")}
+      </div>
+      <Indicators A={A} B={B} a={a} b={b} columns={names} direction={`Variação: de ${names[0]} para ${names[1]}. `} />
+      <div className="panel">
+        <div className="head">
+          <h2>Dia a dia</h2>
+          <select aria-label="Dias mostrados" value={period} onChange={(e) => setPeriod(e.target.value as DayPeriod)}>
+            {dayPeriods.map(([v, label]) => <option key={v} value={v}>{label}</option>)}
+          </select>
+        </div>
+        <p className="muted small">
+          Clique num dia para compará-lo com o anterior. Vermelho: gastou mais input que no dia anterior; azul: menos. Os dias contam até hoje, ou
+          até o último dia com dados.
+        </p>
+        <div className="scroll">
+          <table aria-label="Dia a dia" className="tight daily">
+            <thead>
+              <tr><th>Dia</th><th className="num">Input total</th><th className="num">Output</th><th className="num">% cache</th><th className="num">vs anterior</th></tr>
+            </thead>
+            <tbody>
+              {rows.map((r) => (
+                <tr key={r.day} data-row={r.day} className="click" onClick={() => pick({ a: r.previous, b: r.day })}>
+                  <th scope="row"><button className="link">{longDay(r.day)}</button></th>
+                  <td className="num" data-col="total" data-value={r.total ?? undefined} title={n(r.total)}>{r.used ? c(r.total) : "sem uso"}</td>
+                  <td className="num" data-col="output" data-value={r.output ?? undefined} title={n(r.output)}>{r.used ? c(r.output) : "—"}</td>
+                  <td className="num" data-col="cache" data-value={r.cacheShare ?? undefined}>{pct(r.cacheShare)}</td>
+                  <Delta d={r.change} />
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </>
+  );
+}
+
+function ByPeriod({ data, filters, prices, projectLabel }: ViewProps) {
   const ref = referenceDay(data.lastDay);
   const [chosen, setChosen] = useState<Intervals>(() => stored() ?? preset("7d", referenceDay(data.lastDay)));
   const apply = (next: Intervals) => {
@@ -102,38 +268,7 @@ export function Compare({ data, filters, prices, projectLabel }: ViewProps) {
           />
         </div>
       </div>
-      <div className="panel">
-        <h2>Indicadores</h2>
-        <div className="scroll">
-          <table aria-label="Indicadores">
-            <thead><tr><th>Indicador</th><th className="num">A</th><th className="num">B</th><th className="num">Variação</th></tr></thead>
-            <tbody>
-              {indicators.map(({ key, label, format, worse }) => (
-                <tr key={key} data-row={key}>
-                  <th scope="row">{label}</th>
-                  {([["a", A[key], a], ["b", B[key], b]] as const).map(([col, v, of]) => {
-                    const without = missing(of, key);
-                    return (
-                      <td
-                        key={col} className="num" data-col={col} data-value={v ?? undefined}
-                        title={v === null ? "não informado" : without ? `${n(v)} · soma parcial: ${without} de ${of.total.n} amostras sem o campo` : String(v)}
-                      >
-                        {formats[format](v)}
-                        {without ? "*" : ""}
-                      </td>
-                    );
-                  })}
-                  <Delta d={change(A[key], B[key], worse, format === "percent")} />
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-        <p className="muted small">
-          Vermelho: piorou (mais gasto, menos cache ou nota menor). Azul: melhorou. “*”: soma parcial.
-          {(a.cost.partial && A.cost !== null) || (b.cost.partial && B.cost !== null) ? " O custo é parcial: há requisições sem preço." : ""}
-        </p>
-      </div>
+      <Indicators A={A} B={B} a={a} b={b} columns={["A", "B"]} />
       <div className="grid two">
         {tables.map(([by, title, heading]) => {
           const rows = breakdown(a, b, by);

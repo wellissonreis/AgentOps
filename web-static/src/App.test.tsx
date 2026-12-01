@@ -116,6 +116,24 @@ describe("with data", () => {
     expect(within(filters).queryByRole("combobox", { name: "Período" })).toBeNull();
     expect(within(filters).getByRole("combobox", { name: "Projeto" })).toBeTruthy();
 
+    // Day × day is the default: the two last days with data.
+    const heading = () => screen.getByRole("heading", { level: 1 }).textContent;
+    const first = () => (screen.getByLabelText("Primeiro dia", { selector: "input" }) as HTMLInputElement).value;
+    expect(screen.getByRole("button", { name: "Dia × Dia" }).getAttribute("aria-pressed")).toBe("true");
+    expect(heading()).toBe("No dia 01/01 você gastou 1\u00a0mil de input, 100% a mais que em 02/01 (500).");
+    expect(Object.keys(localStorage)).toEqual([]);
+    fireEvent.click(screen.getByRole("button", { name: "Primeiro dia: um dia antes" }));
+    expect(first()).toBe("2025-12-31");
+    expect(heading()).toBe("No dia 31/12/2025 não houve uso; em 02/01/2026 você gastou 500 de input.");
+    fireEvent.click(screen.getByRole("button", { name: "Primeiro dia: um dia depois" }));
+    fireEvent.click(screen.getByRole("button", { name: "Trocar os dias" }));
+    expect(heading()).toBe("No dia 02/01 você gastou 500 de input, 50% a menos que em 01/01 (1\u00a0mil).");
+    expect(JSON.parse(localStorage.getItem("agentops.cmpDays")!)).toEqual({ a: "2026-01-02", b: "2026-01-01" });
+    fireEvent.click(row("Dia a dia", "2026-01-02"));
+    expect(JSON.parse(localStorage.getItem("agentops.cmpDays")!)).toEqual({ a: "2026-01-01", b: "2026-01-02" });
+    expect(row("Dia a dia", "2026-01-02").querySelector('[data-col="d"]')!.textContent).toBe("-50%");
+
+    fireEvent.click(screen.getByRole("button", { name: "Comparar períodos" }));
     fireEvent.click(screen.getByRole("button", { name: "Hoje × ontem" }));
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("B gastou 50% menos input por dia que A");
     const cell = (key: string, col: string) => row("Indicadores", key).querySelector(`[data-col="${col}"]`)!;

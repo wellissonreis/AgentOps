@@ -2,7 +2,7 @@
 // TZ is fixed so that the local days of the test are not the UTC ones.
 process.env.TZ = "America/Sao_Paulo";
 import { describe, expect, it } from "vitest";
-import { aligned, breakdown, change, headline, indicators, ordered, preset, referenceDay, summary, swap, validDay } from "./compare";
+import { aligned, breakdown, change, dayDetail, dayHeadline, dayRows, defaultDays, headline, indicators, ordered, preset, referenceDay, summary, swap, validDay } from "./compare";
 import { addDays, agg, buildData, noFilters, periodRange, projectOf, span, T, value } from "./data";
 import type { Detail } from "./types";
 
@@ -180,5 +180,58 @@ describe("comparison", () => {
   it("breaks down by model and project", () => {
     expect(breakdown(a, b, "models")).toEqual([{ key: "m2", a: 400, b: 1000 }, { key: "m1", a: 300, b: 0 }]);
     expect(breakdown(a, b, "projects")).toEqual([{ key: "/r/lib", a: 0, b: 1000 }, { key: "/r/app", a: 700, b: 0 }]);
+  });
+});
+
+describe("day × day", () => {
+  // The synthetic samples added by hand, by local day.
+  const byHand = (day: string) => {
+    const of = data.requests.filter((r) => r.day === day);
+    const sum = (i: number) => of.reduce((n, r) => n + (r.v[i] ?? 0), 0);
+    return { total: sum(T.total), output: sum(T.output), read: sum(T.read) };
+  };
+  const day = (d: string) => summary(agg(data, d, d), d, d);
+  const phrase = (a: string, b: string) => dayHeadline({ a, b }, day(a), day(b)).replace(/\u00a0/g, " ");
+
+  it("starts on yesterday × today, else on the last two days with data", () => {
+    expect(defaultDays(data, new Date(2026, 2, 4, 23))).toEqual({ a: days[2], b: days[3] });
+    expect(defaultDays(data, new Date(2026, 4, 1))).toEqual({ a: days[2], b: days[3] });
+    expect(defaultDays(data, new Date(2026, 2, 1, 23))).toEqual({ a: "2026-02-28", b: days[0] });
+    const gap = buildData({ roots: [], detail: { ...detail, requests: [detail.requests[0], detail.requests[4]], events: [] } });
+    expect(defaultDays(gap, new Date(2026, 4, 1))).toEqual({ a: days[0], b: days[3] });
+  });
+
+  it("says which day spent more, from the manual sums", () => {
+    expect([byHand(days[0]).total, byHand(days[1]).total, byHand(days[2]).total]).toEqual([300, 400, 1000]);
+    expect(phrase(days[2], days[1])).toBe("No dia 03/03 você gastou 1 mil de input, 150% a mais que em 02/03 (400).");
+    expect(phrase(days[0], days[1])).toBe("No dia 01/03 você gastou 300 de input, 25% a menos que em 02/03 (400).");
+    expect(phrase(days[0], days[0])).toBe("No dia 01/03 você gastou 300 de input, o mesmo que em 01/03 (300).");
+    expect(phrase(days[0], "2026-03-09")).toBe("No dia 01/03 você gastou 300 de input; em 09/03 não houve uso.");
+    expect(phrase("2026-03-09", days[0])).toBe("No dia 09/03 não houve uso; em 01/03 você gastou 300 de input.");
+    expect(phrase("2026-03-08", "2026-03-09")).toBe("Não houve uso em 08/03 nem em 09/03.");
+    expect(phrase("2025-03-01", days[0])).toBe("No dia 01/03/2025 não houve uso; em 01/03/2026 você gastou 300 de input.");
+    expect(dayDetail({ a: days[2], b: "2026-03-09" }, day(days[2]), day("2026-03-09"))).toBe(
+      "Output: 5 em 03/03 e sem uso em 09/03. Input vindo do cache: 90% em 03/03 e sem uso em 09/03.",
+    );
+  });
+
+  it("lists every day with its manual sum and the change from the day before", () => {
+    const rows = dayRows(data, "7", "2026-03-05", noFilters);
+    expect(rows.map((r) => r.day)).toEqual(["2026-03-05", ...[...days].reverse(), "2026-02-28", "2026-02-27"]);
+    for (const r of rows) {
+      const hand = byHand(r.day);
+      expect([r.total, r.output], r.day).toEqual([hand.total, hand.output]);
+      expect(r.cacheShare, r.day).toBe(hand.total ? hand.read / hand.total : null);
+    }
+    expect(rows.slice(0, 5).map((r) => r.change)).toEqual([
+      { text: "-100%", tone: "better" },
+      { text: "-95%", tone: "better" },
+      { text: "+150%", tone: "worse" },
+      { text: "+33,3%", tone: "worse" },
+      { text: "novo", tone: "worse" },
+    ]);
+    expect(rows[6].change.text).toBe("—");
+    expect(dayRows(data, "all", "2026-03-04", noFilters).map((r) => r.day)).toEqual([...days].reverse());
+    expect(dayRows(data, "7", days[3], { ...noFilters, project: "/r/lib" }).map((r) => r.total).slice(0, 3)).toEqual([0, 1000, 0]);
   });
 });
