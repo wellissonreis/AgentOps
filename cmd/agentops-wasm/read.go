@@ -23,12 +23,13 @@ import (
 	"agentops/internal/store"
 )
 
-// Limits in bytes of sanitized text. Zero takes the default.
+// Limits of sanitized text, in bytes unless said otherwise. Zero takes the default.
 const (
 	defaultMessageBytes = 500
 	defaultTotalBytes   = 40 << 10
-	maxMessageBytes     = 64 << 10
-	maxTotalBytes       = 4 << 20
+	maxMessageChars     = 100_000
+	maxMessageBytes     = utf8.UTFMax * maxMessageChars
+	maxTotalBytes       = 64 << 20
 )
 
 // ReadSource is a directory as in Request: ClaudeDir or CodexHome.
@@ -53,10 +54,14 @@ type ReadRequest struct {
 	Sessions []SessionRef     `json:"sessions"`
 	// MessageBytes bounds each message; TotalBytes all of them, with the tool
 	// names, shared among the sessions.
-	MessageBytes int  `json:"message_bytes,omitempty"`
+	MessageBytes int `json:"message_bytes,omitempty"`
+	// MessageChars, when set, bounds each message in characters instead.
+	MessageChars int  `json:"message_chars,omitempty"`
 	TotalBytes   int  `json:"total_bytes,omitempty"`
-	Tools        bool `json:"tools,omitempty"`     // include tool calls
-	MainOnly     bool `json:"main_only,omitempty"` // leave subagents out
+	Tools        bool `json:"tools,omitempty"` // include tool calls
+	// ToolNamesOnly leaves the input of the tool calls out.
+	ToolNamesOnly bool `json:"tool_names_only,omitempty"`
+	MainOnly      bool `json:"main_only,omitempty"` // leave subagents out
 }
 
 // Message is one sanitized prompt, reply or tool call.
@@ -65,7 +70,7 @@ type Message struct {
 	Role string `json:"role"` // "user", "assistant" or "tool"
 	Tool string `json:"tool,omitempty"`
 	Text string `json:"text"`
-	Cut  int    `json:"cut,omitempty"` // bytes truncated
+	Cut  int    `json:"cut,omitempty"` // truncated: bytes, or characters under MessageChars
 	Side bool   `json:"side,omitempty"`
 }
 
@@ -173,7 +178,9 @@ func redactPaths(text string) string {
 }
 
 // clean sanitizes and only then truncates, so that a cut cannot hide a secret.
-func clean(san *privacy.Sanitizer, m raw, limit int) (text string, cut int) {
+// The result has at most limit bytes and, if chars is set, chars characters; cut
+// counts what was left out in the unit of the limit asked for.
+func clean(san *privacy.Sanitizer, m raw, limit, chars int) (text string, cut int) {
 	if m.originPath != "" && privacy.SensitivePath(m.originPath) {
 		text = "[omitido: chamada sobre arquivo de autenticação]"
 	} else if res, err := san.Sanitize(harness.ReplaceAllString(m.text, "[omitido: contexto do harness ou saída de comando]"), 0); err != nil {
@@ -181,12 +188,24 @@ func clean(san *privacy.Sanitizer, m raw, limit int) (text string, cut int) {
 	} else {
 		text = redactPaths(res.Text)
 	}
-	if len(text) <= limit {
-		return text, 0
+	n := len(text)
+	if chars > 0 {
+		count := 0
+		for i := range text {
+			if count == chars {
+				n = i
+				break
+			}
+			count++
+		}
 	}
-	n := limit
-	for n > 0 && !utf8.RuneStart(text[n]) {
-		n--
+	if n > limit {
+		for n = limit; n > 0 && !utf8.RuneStart(text[n]); {
+			n--
+		}
+	}
+	if chars > 0 {
+		return text[:n], utf8.RuneCountInString(text[n:])
 	}
 	return text[:n], len(text) - n
 }
@@ -225,6 +244,10 @@ func readSessions(ctx context.Context, req ReadRequest) (ReadResponse, error) {
 	}
 
 	perMessage := min(cmp.Or(max(req.MessageBytes, 0), defaultMessageBytes), maxMessageBytes)
+	chars := min(max(req.MessageChars, 0), maxMessageChars)
+	if chars > 0 {
+		perMessage = maxMessageBytes
+	}
 	left := min(cmp.Or(max(req.TotalBytes, 0), defaultTotalBytes), maxTotalBytes)
 	for i, ref := range req.Sessions {
 		h := sink.want[sessionKey(ref.Provider, ref.Account, ref.ID)]
@@ -242,7 +265,11 @@ func readSessions(ctx context.Context, req ReadRequest) (ReadResponse, error) {
 				t.Omitted = len(h.messages) - n
 				break
 			}
-			text, cut := clean(san, m, limit)
+			var text string
+			var cut int
+			if m.role != "tool" || !req.ToolNamesOnly {
+				text, cut = clean(san, m, limit, chars)
+			}
 			size := len(text) + len(tool)
 			share, left = share-size, left-size
 			t.Messages = append(t.Messages, Message{TS: m.ts, Role: m.role, Tool: tool, Text: text, Cut: cut, Side: m.side})

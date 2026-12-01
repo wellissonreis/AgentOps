@@ -14,9 +14,9 @@ const duration = (ms: number) => (ms < 36e5 ? `${Math.round(ms / 6e4)} min` : `$
 /** The whole session, whatever the period and filters. */
 const views = [["resumo", "Resumo"], ["conversa", "Conversa"]] as const;
 
-type Props = ViewProps & { session: SessionInfo; selection: Selection; reader: Reader; close(): void };
+type Props = ViewProps & { session: SessionInfo; selection: Selection; reader: Reader; exportSession(): void; close(): void };
 
-export function SessionDialog({ data, session, prices, ratings, rate, close, projectLabel, selection, reader }: Props) {
+export function SessionDialog({ data, session, prices, ratings, rate, close, projectLabel, selection, reader, exportSession }: Props) {
   const button = useModal(close);
   const [view, setView] = useState<(typeof views)[number][0]>("resumo");
   const index = data.sessions.indexOf(session);
@@ -37,6 +37,7 @@ export function SessionDialog({ data, session, prices, ratings, rate, close, pro
           </div>
           <button ref={button} onClick={close}>Fechar</button>
         </div>
+        <div><button onClick={exportSession}>Exportar esta sessão para IA</button></div>
         <div className="seg" role="group" aria-label="Seção da sessão">
           {views.map(([id, label]) => <button key={id} aria-pressed={view === id} onClick={() => setView(id)}>{label}</button>)}
         </div>

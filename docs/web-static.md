@@ -1,4 +1,4 @@
-# Página estática (AO-16; abas e comparação da AO-17; export e conversas da AO-18)
+# Página estática (AO-16; abas e comparação da AO-17; export e conversas da AO-18; export com conversas da AO-18b)
 
 Projeto em `web-static/`, separado de `web/`. Tudo roda no navegador: os arquivos escolhidos são lidos por um Web Worker com o núcleo Go em WASM (`cmd/agentops-wasm`). Nada foi publicado.
 
@@ -69,11 +69,25 @@ umask 077; work=$(mktemp -d /var/tmp/agentops.XXXXXX); mkdir -p "$work/data/.cla
 ```
 
 ## Exportar para IA
-Botão no cabeçalho e em `#visao` e `#comparar`. Gera um Markdown no navegador, com prévia; depois "Copiar" ou "Baixar .md". Nada é enviado.
+Botão no cabeçalho, em `#visao` e `#comparar`, e "Exportar esta sessão para IA" no detalhe da sessão. Gera os arquivos no navegador, com prévia; depois "Copiar" ou "Baixar". Nada é enviado.
 
-Contém: período (escolhido no diálogo, começando no da página) e filtros; totais; composição do cache; o Dia × Dia atual (ignora o período); dias com uso (os 92 mais recentes); as 10 sessões com mais input; alertas e nota automática; cobertura e lacunas (de toda a análise); perguntas sugeridas. Os números são os de `agg`/`summary`, inteiros. Não leva notas pessoais, caminhos completos (só o nome da pasta, ou as duas últimas partes quando repetido) nem textos de erro (só quantas fontes falharam).
+**Escopo.** As sessões dos filtros (período escolhido no diálogo, começando no da página; projeto, modelo e conta), da maior para a menor em input. Aberto sobre `#comparar`, começa em "Dias comparados": os dois dias do Dia × Dia ou os intervalos A e B, conforme o modo, também nas métricas. Pelo detalhe da sessão: só ela, sem filtros. Em todos os casos a conversa de cada sessão vai **inteira**, mesmo a parte fora do período.
 
-"Incluir trechos das conversas" vem **desmarcado** e não é lembrado. Marcado, entram prompts e respostas do agente principal (sem chamadas e saídas de ferramentas, sem subagentes) das N sessões com mais input no filtro: 1, 3 (padrão), 5 ou 10; 200 a 2.000 bytes por mensagem (padrão 500); 20 a 160 KB no total (padrão 40), repartidos entre as sessões, com a sobra passando à seguinte. Os limites contam o texto dos trechos, não os cabeçalhos. Truncamentos e mensagens omitidas são indicados.
+**Métricas** (o resumo): período e filtros; totais; composição do cache; o Dia × Dia atual (ignora o período); dias com uso (os 92 mais recentes); as 10 sessões com mais input; alertas e nota automática; cobertura e lacunas (de toda a análise); perguntas sugeridas. Os números são os de `agg`/`summary`, inteiros. Não leva notas pessoais, caminhos completos (só o nome da pasta, ou as duas últimas partes quando repetido) nem textos de erro (só quantas fontes falharam).
+
+**Conversas.** "Incluir as conversas" vem **marcado**, com aviso de que o texto sai no arquivo, e não é lembrado. Por sessão, em ordem e com data/hora: prompts do usuário, respostas do agente principal e **só o nome** de cada ferramenta chamada (sem entrada, saída ou subagentes). Os arquivos são relidos ao abrir o diálogo; a prévia mostra o número de sessões, o tamanho estimado e truncamentos, e "Copiar" e "Baixar" só liberam depois de marcar a confirmação (de novo a cada mudança de conteúdo).
+
+| Limite | Padrão | Opções |
+|---|---|---|
+| Por mensagem | 20.000 caracteres | 2.000, 20.000, 100.000 |
+| Total do texto das conversas | 20 MB | 5, 20, 50 MB |
+| Por arquivo | 1 MB | 0,5, 1, 2, 5 MB |
+
+O total é repartido por igual entre as sessões, com a sobra passando às seguintes; o que não cabe aparece como mensagens omitidas.
+
+**Formato.** Se resumo + conversas cabem no limite por arquivo: um `.md`. Senão: `.zip` com `resumo.md` e `conversas/<data>-<projeto>-<sid8>.md` (sufixo `-2`, `-3`… quando a sessão precisa de mais de um arquivo ou o nome repete), cada um dentro do limite; um bloco que sozinho não cabe é cortado, com aviso. Nesse caso a prévia e "Copiar resumo" trazem só o resumo. O `.zip` é montado por `src/zip.ts`, sem compressão e sem biblioteca.
+
+Sem os arquivos nesta visita (depois de recarregar), o diálogo pede "Selecione a pasta de novo em Fontes" e exporta só as métricas.
 
 ## Conversa de uma sessão
 No detalhe da sessão, "Conversa" relê os arquivos dela e mostra prompts, respostas, chamadas de ferramenta (com a entrada) e mensagens de subagentes: até 4.000 bytes por mensagem e 2 MB. Os arquivos são achados pelo nome (`<id>.jsonl`, `<id>/subagents/`, `rollout-…-<id>.jsonl`) ou, se nenhum tiver o ID, pelos primeiros 64 KB de cada log da mesma conta.
@@ -82,6 +96,7 @@ Só funciona enquanto a seleção está viva. Depois de recarregar, a página pe
 
 ## Texto das conversas: o que é feito com ele
 - `agentopsReadSession(requestJSON, done)` (`cmd/agentops-wasm/read.go`) roda os importadores do núcleo sobre um destino que só guarda em memória o texto das sessões pedidas. Não usa o store nem o estado salvo; cada leitura é um Web Worker próprio, encerrado ao terminar.
+- O export pede `message_chars` (limite em caracteres) e `tool_names_only`; o teto do núcleo é 100.000 caracteres por mensagem e 64 MB no total.
 - O texto fica só na memória do diálogo aberto: nada vai para IndexedDB, localStorage ou sessionStorage (conferido no e2e). Copiar e baixar o export são ações do usuário e levam o texto para fora da página.
 - Nunca são devolvidos: saídas de ferramentas, instruções, anexos, injeções do harness, resumos de compactação e raciocínio. Blocos `<system-reminder>`, `<bash-stdout>` e semelhantes dentro de mensagens são omitidos. Chamada sobre arquivo de autenticação aparece sem a entrada.
 - O restante passa por `internal/privacy` (não alterado) e nomes de arquivos de autenticação viram `[REDACTED:credential_path]` (isso redige também, por exemplo, `process.env`). A truncagem vem depois da sanitização.
@@ -135,7 +150,7 @@ Pastas ocultas: `Ctrl+H` (Linux), `Cmd+Shift+.` (macOS).
 npm test                    # filtro de caminhos, seleção, raízes, montagens, fs, IndexedDB, progresso, agg, comparação, abas, export, conversa
 npm run build && npm run e2e   # Chromium headless; CHROMIUM=<exe> e E2E_SHOT=<png> opcionais
 ```
-O e2e usa fixtures **sintéticas** de `testdata/` (mais uma cópia da sessão Claude deslocada um dia), compara com `agentops import` + `export` nativos (totais, dia, modelo, sessão; Dia × Dia padrão, setas, clique na tabela dia a dia; dias e A × B = soma manual dos dias), verifica o estado só com Fontes, as abas, 390 px sem rolagem horizontal, que a barra só avança e chega a 100%, que nada dos logs é gravado sem opt-in, reimporta do estado salvo depois de recarregar (em outra ordem de seleção), apaga, exige zero requisições fora do servidor local e confirma o bloqueio do CSP na página e em worker `blob:` (com controle sem CSP). Também, com uma sessão sintética com segredos: conversa (por nome e pelo início do arquivo, Claude e Codex), mensagem após recarregar, export (métricas = nativo, limites, copiar e baixar iguais à prévia), segredos ausentes e nenhum texto de conversa no IndexedDB, localStorage, sessionStorage, cookies ou Cache. Os testes do núcleo para a leitura são `cmd/agentops-wasm/read_test.go` (com paridade WASM). Precisa de `unzip` e do headless shell em `~/.cache/ms-playwright`.
+O e2e usa fixtures **sintéticas** de `testdata/` (mais uma cópia da sessão Claude deslocada um dia), compara com `agentops import` + `export` nativos (totais, dia, modelo, sessão; Dia × Dia padrão, setas, clique na tabela dia a dia; dias e A × B = soma manual dos dias), verifica o estado só com Fontes, as abas, 390 px sem rolagem horizontal, que a barra só avança e chega a 100%, que nada dos logs é gravado sem opt-in, reimporta do estado salvo depois de recarregar (em outra ordem de seleção), apaga, exige zero requisições fora do servidor local e confirma o bloqueio do CSP na página e em worker `blob:` (com controle sem CSP). Também, com uma sessão sintética com segredos: conversa (por nome e pelo início do arquivo, Claude e Codex), mensagem após recarregar, export (métricas = nativo; `.zip` acima do limite, com cada arquivo dentro dele, e `.md` único; ordem e truncamento; dias comparados e uma sessão; só métricas sem os arquivos; copiar e baixar iguais à prévia), segredos ausentes e nenhum texto de conversa no IndexedDB, localStorage, sessionStorage, cookies ou Cache. Os testes do núcleo para a leitura são `cmd/agentops-wasm/read_test.go` (com paridade WASM). Precisa de `unzip` e do headless shell em `~/.cache/ms-playwright`.
 
 Com logs reais, sobre uma cópia temporária (da raiz do repositório; só imprime contagens e tempos):
 ```sh

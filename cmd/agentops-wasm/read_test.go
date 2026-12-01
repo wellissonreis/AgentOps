@@ -10,8 +10,10 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"agentops/internal/config"
+	"agentops/internal/privacy"
 )
 
 // Synthetic secrets, assembled so that no scanner flags this file.
@@ -263,6 +265,58 @@ func TestReadSessionLimits(t *testing.T) {
 		t.Errorf("default total %d", n)
 	}
 }
+
+// What the export asks: names of the tools without their input, a limit in
+// characters and totals of megabytes.
+func TestReadSessionForExport(t *testing.T) {
+	d := newDirs(t)
+	secretSession(t, d)
+	req := d.readRequest(secRef, cxRef)
+	req.MessageBytes, req.MessageChars, req.TotalBytes, req.ToolNamesOnly, req.MainOnly = 0, 20000, 20<<20, true, true
+	res, raw := read(t, req)
+	for _, s := range append(forbidden(), "TOOL-OK", "exec_command") {
+		if strings.Contains(raw, s) {
+			t.Errorf("response holds %q", s)
+		}
+	}
+	tools := 0
+	for _, s := range res.Sessions {
+		for _, m := range s.Messages {
+			if m.Role == "tool" {
+				tools++
+				if m.Text != "" || m.Tool == "" || m.Cut != 0 {
+					t.Errorf("tool %+v", m)
+				}
+			}
+		}
+	}
+	if tools != 5 || res.Sessions[0].Omitted != 0 {
+		t.Errorf("tools=%d omitted=%d", tools, res.Sessions[0].Omitted)
+	}
+
+	// The limit counts characters, not bytes, and so does what was cut.
+	long := strings.Repeat("ã", 70000)
+	text, cut := clean(mustSanitizer(t), message(long), maxMessageBytes, 20000)
+	if utf8.RuneCountInString(text) != 20000 || cut != 50000 || !utf8.ValidString(text) {
+		t.Errorf("chars=%d cut=%d", utf8.RuneCountInString(text), cut)
+	}
+	req.MessageChars = 5
+	res, _ = read(t, req)
+	if m := res.Sessions[0].Messages[0]; m.Text != "PROMP" || m.Cut <= 0 {
+		t.Errorf("first %+v", m)
+	}
+}
+
+func mustSanitizer(t *testing.T) *privacy.Sanitizer {
+	t.Helper()
+	san, err := privacy.New(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return san
+}
+
+func message(text string) raw { return raw{role: "user", text: text} }
 
 // Reading keeps nothing: the state of the page is untouched.
 func TestReadSessionKeepsState(t *testing.T) {

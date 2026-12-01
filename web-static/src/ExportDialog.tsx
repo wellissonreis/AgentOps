@@ -1,57 +1,91 @@
-// "Exportar para IA": preview first, then copy or download. Nothing is sent.
-// The excerpts live only in this component and go away when it closes.
-import { useEffect, useRef, useState } from "react";
-import { defaultDays, storedDays } from "./compare";
+// "Exportar para IA": preview, confirm, then copy or download. Nothing is sent.
+// The conversations live only in this component and go away when it closes.
+import { useEffect, useMemo, useRef, useState } from "react";
+import { defaultDays, ordered, preset, referenceDay, storedDays, storedIntervals } from "./compare";
 import { reselect, type Reader, type Selection } from "./conversation";
-import { agg, dayKey, periodRange, periods, type Period } from "./data";
-import { exportMarkdown, largest } from "./export";
+import { bundle, type Bundle } from "./conversationExport";
+import { agg, dayKey, noFilters, periodRange, periods, type Data, type Period, type SessionInfo } from "./data";
+import { exportMarkdown, largest, onDays, shortLabel, type ExportInput } from "./export";
+import { n } from "./format";
+import { read } from "./local";
 import { useModal } from "./modal";
 import type { Limits, ReadResponse, Result } from "./types";
 import type { ViewProps } from "./views";
+import { zip } from "./zip";
 
-const counts = [1, 3, 5, 10];
-const perMessage = [200, 500, 1000, 2000];
-const totalKb = [20, 40, 80, 160];
+const perMessage = [2000, 20_000, 100_000];
+const totalMb = [5, 20, 50];
+const fileMb = [0.5, 1, 2, 5];
+const mb = 1 << 20;
+
+const size = (b: number) =>
+  b < mb ? `${n(Math.max(1, b / 1024))} KB` : `${(b / mb).toLocaleString("pt-BR", { maximumFractionDigits: 1 })} MB`;
+
+/** The days on the comparison screen, in its current mode. */
+function compared(data: Data): NonNullable<ExportInput["only"]> {
+  if (read<string>("cmpMode", "dia") === "periodos") {
+    const i = ordered(storedIntervals() ?? preset("7d", referenceDay(data.lastDay)));
+    return {
+      label: `Dias comparados: ${i.a1} a ${i.a2} e ${i.b1} a ${i.b2}`,
+      days: (d) => (d >= i.a1 && d <= i.a2) || (d >= i.b1 && d <= i.b2),
+    };
+  }
+  const { a, b } = storedDays() ?? defaultDays(data);
+  return { label: `Dias comparados: ${a} e ${b}`, days: (d) => d === a || d === b };
+}
 
 interface Props extends ViewProps {
   result: Result;
   /** The period of the page, where the dialog starts. */
   period: Period;
+  /** Opened over the comparison: starts with the compared days. */
+  comparing: boolean;
+  /** Only this session, whole, whatever the filters. */
+  session?: SessionInfo;
   selection: Selection;
   reader: Reader;
   close(): void;
 }
 
-function Choice({ label, value, options, unit, onChange }: { label: string; value: number; options: number[]; unit?: string; onChange(v: number): void }) {
+function Choice({ label, value, options, format, onChange }: { label: string; value: number; options: number[]; format(v: number): string; onChange(v: number): void }) {
   return (
     <label>
       {label}
       <select value={value} onChange={(e) => onChange(Number(e.target.value))}>
-        {options.map((o) => <option key={o} value={o}>{o}{unit}</option>)}
+        {options.map((o) => <option key={o} value={o}>{format(o)}</option>)}
       </select>
     </label>
   );
 }
 
-export function ExportDialog({ data, result, period: shown, filters, prices, ratings, projectLabel, selection, reader, close }: Props) {
+export function ExportDialog(props: Props) {
+  const { data, result, period: shown, comparing, session, prices, ratings, projectLabel, selection, reader, close } = props;
   const button = useModal(close);
-  const [period, setPeriod] = useState<Period>(shown);
-  const [include, setInclude] = useState(false);
-  const [top, setTop] = useState(3);
-  const [bytes, setBytes] = useState(500);
-  const [kb, setKb] = useState(40);
+  const [period, setPeriod] = useState<Period | "compared">(comparing ? "compared" : shown);
+  const [include, setInclude] = useState(true);
+  const [chars, setChars] = useState(20_000);
+  const [total, setTotal] = useState(20);
+  const [file, setFile] = useState(1);
   const [loaded, setLoaded] = useState<{ key: string; response?: ReadResponse; error?: string } | null>(null);
+  const [confirmed, setConfirmed] = useState<Bundle | null>(null);
   const [status, setStatus] = useState("");
   const preview = useRef<HTMLPreElement>(null);
   const [now] = useState(() => new Date());
 
-  const range = periodRange(period, now);
-  const refs = include
-    ? largest(agg(data, range.from, range.to, filters, prices).sessions, top).map((s) => ({ provider: s.info.provider, account: s.info.account, id: s.info.id }))
-    : [];
-  const limits: Limits = { message_bytes: bytes, total_bytes: kb * 1024, tools: false, main_only: true };
+  const index = session ? data.sessions.indexOf(session) : -1;
+  const scope: Data = session ? { ...data, requests: session.requests, events: data.events.filter((e) => e.session === index) } : data;
+  const filters = session ? noFilters : props.filters;
+  const only = session ? { label: "Uma sessão, inteira" } : period === "compared" ? compared(data) : undefined;
+  const chosen: Period = session || period === "compared" ? "all" : period;
+  const range = periodRange(chosen, now);
+  const found = agg(only?.days ? onDays(scope, only.days) : scope, range.from, range.to, filters, prices);
+  const sessions = largest(found.sessions);
+  // A session without usage samples is not in the aggregation, but has its text.
+  const infos = session ? [session] : sessions.map((s) => s.info);
+  const refs = include ? infos.map((s) => ({ provider: s.provider, account: s.account, id: s.id })) : [];
+  const limits: Limits = { message_chars: chars, total_bytes: total * mb, tools: true, tool_names_only: true, main_only: true };
   const live = selection.sources.length > 0;
-  const key = include && live && refs.length ? JSON.stringify([refs, limits]) : "";
+  const key = live && refs.length ? JSON.stringify([refs, limits]) : "";
 
   useEffect(() => {
     if (!key) return;
@@ -68,7 +102,7 @@ export function ExportDialog({ data, result, period: shown, filters, prices, rat
 
   const current = key && loaded?.key === key ? loaded : null;
   const loading = !!key && !current;
-  const found = current?.response?.sessions.some((s) => s.found);
+  const response = current?.response?.sessions.some((s) => s.found) ? current.response : undefined;
   const problem = !include
     ? ""
     : !live
@@ -77,22 +111,35 @@ export function ExportDialog({ data, result, period: shown, filters, prices, rat
         ? "não há sessões no período e filtros."
         : current?.error
           ? `falha ao ler (${current.error}). ${reselect}`
-          : current && !found
+          : current && !response
             ? `os arquivos das sessões não puderam ser lidos. ${reselect}`
             : "";
-  const partial = !problem && current?.response && (current.response.errors?.length || current.response.sessions.some((s) => !s.found));
+  const partial = response && (response.errors?.length || response.sessions.some((s) => !s.found));
 
-  const markdown = exportMarkdown({
-    data, result, period, filters, prices, ratings, projectLabel, now,
-    days: storedDays() ?? defaultDays(data, now),
-    excerpts: current?.response && found ? { limits, sessions: current.response.sessions } : undefined,
-    excerptsError: problem || undefined,
+  const summary = exportMarkdown({
+    data: scope, result, period: chosen, only, filters, prices, ratings, projectLabel, now,
+    days: storedDays() ?? defaultDays(scope, now),
+    conversations: !!response,
+    conversationsError: problem || undefined,
   });
-  useEffect(() => setStatus(""), [markdown]);
+  const out = useMemo(() => {
+    if (!response) return null;
+    const firsts = new Map(sessions.map((s) => [s.info.key, s.first]));
+    return bundle({
+      summary,
+      heads: infos.map((s) => ({ key: s.key, project: shortLabel(projectLabel(s.project)), first: firsts.get(s.key) ?? null })),
+      sessions: response.sessions,
+      limits,
+      fileLimit: file * mb,
+    });
+  }, [response, summary, file]);
+  const text = out?.text ?? summary;
+  useEffect(() => setStatus(""), [text, out]);
+  const blocked = loading || (!!out && confirmed !== out);
 
   async function copy() {
     try {
-      await navigator.clipboard.writeText(markdown);
+      await navigator.clipboard.writeText(text);
       setStatus("Copiado.");
     } catch {
       getSelection()?.selectAllChildren(preview.current!);
@@ -101,8 +148,10 @@ export function ExportDialog({ data, result, period: shown, filters, prices, rat
   }
 
   function download() {
-    const url = URL.createObjectURL(new Blob([markdown], { type: "text/markdown;charset=utf-8" }));
-    const link = Object.assign(document.createElement("a"), { href: url, download: `agentops-export-${dayKey(now)}.md` });
+    const blob = out?.files ? new Blob([zip(out.files, now)], { type: "application/zip" }) : new Blob([text], { type: "text/markdown;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const name = `agentops-export-${dayKey(now)}.${out?.files ? "zip" : "md"}`;
+    const link = Object.assign(document.createElement("a"), { href: url, download: name });
     document.body.append(link);
     link.click();
     link.remove();
@@ -115,47 +164,68 @@ export function ExportDialog({ data, result, period: shown, filters, prices, rat
         <div className="head">
           <div>
             <h2>Exportar para IA</h2>
-            <div className="muted small">Confira a prévia e leve o texto você mesmo. A página não envia nada.</div>
+            <div className="muted small">Confira a prévia e leve o arquivo você mesmo. A página não envia nada.</div>
           </div>
           <button ref={button} onClick={close}>Fechar</button>
         </div>
-        <div className="filters">
-          <label>
-            Período do export
-            <select value={period} onChange={(e) => setPeriod(e.target.value as Period)}>
-              {periods.map(([v, label]) => <option key={v} value={v}>{label}</option>)}
-            </select>
-          </label>
-        </div>
-        <p className="muted small">Os filtros de projeto, modelo e conta da página também valem.</p>
+        {session ? (
+          <p className="muted small">Só a sessão {session.id}, inteira.</p>
+        ) : (
+          <>
+            <div className="filters">
+              <label>
+                Período do export
+                <select value={period} onChange={(e) => setPeriod(e.target.value as Period | "compared")}>
+                  {comparing && <option value="compared">Dias comparados</option>}
+                  {periods.map(([v, label]) => <option key={v} value={v}>{label}</option>)}
+                </select>
+              </label>
+            </div>
+            <p className="muted small">Os filtros de projeto, modelo e conta da página também valem.</p>
+          </>
+        )}
         <label className="root">
-          <input type="checkbox" checked={include} onChange={(e) => setInclude(e.target.checked)} /> Incluir trechos das conversas
+          <input type="checkbox" checked={include} onChange={(e) => setInclude(e.target.checked)} /> Incluir as conversas
         </label>
         {include && (
           <>
             <div className="notice">
               <p>
-                <strong>Atenção: o export passa a conter texto das suas conversas</strong> (prompts e respostas). Segredos de formato conhecido e
-                caminhos de credenciais são ocultados, mas isso <strong>não garante anonimização</strong>: senhas em frase corrida, nomes, e-mails,
-                código e dados de clientes podem passar, inclusive o que o agente citou de um arquivo. Leia a prévia inteira e revise antes de colar
-                em qualquer serviço.
+                <strong>Atenção: o texto das suas conversas sai no arquivo</strong> (prompts, respostas e nomes das ferramentas). Segredos de formato
+                conhecido e caminhos de credenciais são ocultados, mas isso <strong>não garante anonimização</strong>: senhas em frase corrida, nomes,
+                e-mails, código e dados de clientes podem passar, inclusive o que o agente citou de um arquivo. Revise antes de enviar a qualquer
+                serviço.
               </p>
             </div>
             <div className="filters">
-              <Choice label="Sessões com trechos" value={top} options={counts} onChange={setTop} />
-              <Choice label="Por mensagem" value={bytes} options={perMessage} unit=" bytes" onChange={setBytes} />
-              <Choice label="Total" value={kb} options={totalKb} unit=" KB" onChange={setKb} />
+              <Choice label="Por mensagem" value={chars} options={perMessage} format={(v) => `${n(v)} caracteres`} onChange={setChars} />
+              <Choice label="Total" value={total} options={totalMb} format={(v) => `${v} MB`} onChange={setTotal} />
+              <Choice label="Por arquivo" value={file} options={fileMb} format={(v) => `${v.toLocaleString("pt-BR")} MB`} onChange={setFile} />
             </div>
           </>
         )}
-        {loading && <p role="status">Lendo os trechos…</p>}
-        {problem && <p role="alert" className="error">Trechos não incluídos: {problem}</p>}
+        {loading && <p role="status">Lendo as conversas de {n(refs.length)} sessões…</p>}
+        {problem && <p role="alert" className="error">Conversas não incluídas: {problem} O export leva só as métricas.</p>}
         {!!partial && <p role="alert" className="error">Algumas sessões não puderam ser lidas por inteiro. {reselect}</p>}
+        {out && (
+          <>
+            <p data-testid="estimate">
+              {n(out.sessions)} {out.sessions === 1 ? "sessão" : "sessões"} com conversa, de {n(refs.length)} · tamanho estimado {size(out.size)} ·{" "}
+              {out.files ? `.zip com ${n(out.files.length)} arquivos (a prévia e “Copiar” trazem só o resumo)` : "um arquivo .md"}
+              {!!out.truncated && ` · ${n(out.truncated)} mensagens truncadas`}
+              {!!out.omitted && ` · ${n(out.omitted)} mensagens omitidas pelo limite total`}
+            </p>
+            <label className="root">
+              <input type="checkbox" checked={confirmed === out} onChange={(e) => setConfirmed(e.target.checked ? out : null)} /> Confirmo: quero
+              levar o texto das conversas
+            </label>
+          </>
+        )}
         <p>
-          <button className="primary" disabled={loading} onClick={() => void copy()}>Copiar</button>{" "}
-          <button disabled={loading} onClick={download}>Baixar .md</button> {status && <span role="status">{status}</span>}
+          <button className="primary" disabled={blocked} onClick={() => void copy()}>{out?.files ? "Copiar resumo" : "Copiar"}</button>{" "}
+          <button disabled={blocked} onClick={download}>{out?.files ? "Baixar .zip" : "Baixar .md"}</button> {status && <span role="status">{status}</span>}
         </p>
-        <pre className="preview" aria-label="Prévia do Markdown" tabIndex={0} ref={preview}>{markdown}</pre>
+        <pre className="preview" aria-label="Prévia do Markdown" tabIndex={0} ref={preview}>{text}</pre>
       </div>
     </div>
   );

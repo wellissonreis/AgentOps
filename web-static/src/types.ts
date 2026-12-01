@@ -100,11 +100,14 @@ export interface SessionRef {
 }
 
 export interface Limits {
-  /** Bytes of each message, and of all of them. */
-  message_bytes: number;
+  /** Limit of each message: bytes, or characters when message_chars is set. */
+  message_bytes?: number;
+  message_chars?: number;
+  /** Bytes of all of them. */
   total_bytes: number;
-  /** Include tool calls; leave subagents out. */
+  /** Include tool calls, maybe by name only; leave subagents out. */
   tools: boolean;
+  tool_names_only?: boolean;
   main_only: boolean;
 }
 
@@ -119,7 +122,7 @@ export interface Message {
   role: "user" | "assistant" | "tool";
   tool?: string;
   text: string;
-  /** Bytes truncated. */
+  /** Truncated: bytes, or characters under message_chars. */
   cut?: number;
   side?: boolean;
 }

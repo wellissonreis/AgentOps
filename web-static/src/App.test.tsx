@@ -322,7 +322,12 @@ describe("export and conversation", () => {
     await screen.findByRole("table", { name: "Indicadores" });
   }
 
-  it("previews, copies and downloads; excerpts only when asked, and never stored", async () => {
+  const exportDialog = () => screen.getByRole("dialog", { name: "Exportar para IA" });
+  const button = (name: string) => within(exportDialog()).getByRole("button", { name }) as HTMLButtonElement;
+  const confirm = () => within(exportDialog()).findByRole("checkbox", { name: /Confirmo/ });
+  const choose = (name: string, value: string) => fireEvent.change(within(exportDialog()).getByRole("combobox", { name }), { target: { value } });
+
+  it("exports the conversations by default, after a confirmation, and stores none", async () => {
     const read = reader();
     const writeText = vi.fn().mockResolvedValue(undefined);
     Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
@@ -330,38 +335,85 @@ describe("export and conversation", () => {
     await go("#visao");
     expect(screen.getAllByRole("button", { name: "Exportar para IA" })).toHaveLength(2); // header and tab
     fireEvent.click(screen.getAllByRole("button", { name: "Exportar para IA" })[1]);
-    const dialog = screen.getByRole("dialog");
-    fireEvent.change(within(dialog).getByRole("combobox", { name: "Período do export" }), { target: { value: "all" } });
+    choose("Período do export", "all");
+    const box = within(exportDialog()).getByRole("checkbox", { name: "Incluir as conversas" }) as HTMLInputElement;
+    expect(box.checked).toBe(true);
+    expect(exportDialog().textContent).toContain("sai no arquivo");
+    await waitFor(() => expect(preview()).toContain(`${SECRET} pergunta`));
     expect(preview()).toContain("| Input total | 1.500 |");
-    const box = within(dialog).getByRole("checkbox", { name: "Incluir trechos das conversas" }) as HTMLInputElement;
-    expect(box.checked).toBe(false);
-    expect(read).not.toHaveBeenCalled();
-    expect(preview()).not.toContain(SECRET);
-
-    fireEvent.click(box);
-    expect(dialog.textContent).toContain("revise antes de colar");
-    await waitFor(() => expect(preview()).toContain(`${SECRET} pergunta`));
-    const [selection, refs, limits] = read.mock.calls[0];
+    expect(preview()).toContain("Ferramenta: Bash");
+    const [selection, refs, limits] = read.mock.calls.at(-1)!;
     expect(selection.roots).toEqual(["/r/app"]);
-    expect(selection.sources).toHaveLength(1);
     expect(refs).toEqual([{ provider: "claude", account: "claude", id: "abcdefgh-1" }]);
-    expect(limits).toEqual({ message_bytes: 500, total_bytes: 40 * 1024, tools: false, main_only: true });
-    fireEvent.change(within(dialog).getByRole("combobox", { name: "Por mensagem" }), { target: { value: "1000" } });
-    await waitFor(() => expect(read).toHaveBeenCalledTimes(2));
-    expect(read.mock.calls[1][2].message_bytes).toBe(1000);
-    await waitFor(() => expect(preview()).toContain(`${SECRET} pergunta`));
+    expect(limits).toEqual({ message_chars: 20000, total_bytes: 20 << 20, tools: true, tool_names_only: true, main_only: true });
+    expect(within(exportDialog()).getByTestId("estimate").textContent).toMatch(/1 sessão com conversa, de 1 · tamanho estimado .* um arquivo \.md/);
 
-    fireEvent.click(within(dialog).getByRole("button", { name: "Copiar" }));
-    await within(dialog).findByText("Copiado.");
+    expect(button("Copiar").disabled).toBe(true);
+    expect(button("Baixar .md").disabled).toBe(true);
+    fireEvent.click(await confirm());
+    expect(button("Baixar .md").disabled).toBe(false);
+    fireEvent.click(button("Copiar"));
+    await within(exportDialog()).findByText("Copiado.");
     expect(writeText).toHaveBeenCalledWith(preview());
-    expect(within(dialog).getByRole("button", { name: "Baixar .md" })).toBeTruthy();
-    expect(await stored()).not.toContain(SECRET);
 
-    fireEvent.keyDown(window, { key: "Escape" });
-    expect(screen.queryByRole("dialog")).toBeNull();
-    // Closed: reopening starts without excerpts.
-    fireEvent.click(screen.getAllByRole("button", { name: "Exportar para IA" })[0]);
+    // Another limit: read again and confirm again.
+    choose("Por mensagem", "2000");
+    await waitFor(() => expect(read.mock.calls.at(-1)![2].message_chars).toBe(2000));
+    expect(((await confirm()) as HTMLInputElement).checked).toBe(false);
+    expect(button("Copiar").disabled).toBe(true);
+
+    // Without the conversations: metrics only, nothing to confirm.
+    fireEvent.click(within(exportDialog()).getByRole("checkbox", { name: "Incluir as conversas" }));
     expect(preview()).not.toContain(SECRET);
+    expect(button("Copiar").disabled).toBe(false);
+    expect(await stored()).not.toContain(SECRET);
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(document.body.textContent).not.toContain(SECRET);
+  });
+
+  it("offers a zip above the file limit and copies the summary only", async () => {
+    const read = vi.fn().mockImplementation(async (_s, refs: object[]) => ({
+      sessions: refs.map((r) => ({ ...r, found: true, messages: Array.from({ length: 20 }, () => ({ role: "user", text: `${SECRET} ${"x".repeat(60_000)}` })) })),
+    }));
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    await opened(read);
+    fireEvent.click(screen.getAllByRole("button", { name: "Exportar para IA" })[0]);
+    choose("Período do export", "all");
+    fireEvent.click(await confirm());
+    expect(button("Baixar .zip")).toBeTruthy();
+    fireEvent.click(button("Copiar resumo"));
+    await within(exportDialog()).findByText("Copiado.");
+    expect(writeText.mock.calls[0][0]).toContain("## Totais");
+    expect(writeText.mock.calls[0][0]).not.toContain(SECRET);
+  });
+
+  it("starts with the compared days when opened over the comparison", async () => {
+    const read = reader();
+    await opened(read);
+    localStorage.setItem("agentops.cmpDays", JSON.stringify({ a: "2026-01-02", b: "2025-12-31" }));
+    fireEvent.click(screen.getAllByRole("button", { name: "Exportar para IA" })[0]);
+    expect((within(exportDialog()).getByRole("combobox", { name: "Período do export" }) as HTMLSelectElement).value).toBe("compared");
+    await confirm();
+    expect(preview()).toContain("Dias comparados: 2026-01-02 e 2025-12-31");
+    expect(preview()).toContain("| Input total | 500 |");
+  });
+
+  it("exports one session from its dialog and returns to it", async () => {
+    const read = reader();
+    await opened(read);
+    await go("#sessoes");
+    fireEvent.change(screen.getByRole("combobox", { name: "Período" }), { target: { value: "all" } });
+    fireEvent.click(row("Sessões", "claude/claude/abcdefgh-1"));
+    fireEvent.click(screen.getByRole("button", { name: "Exportar esta sessão para IA" }));
+    expect(screen.getAllByRole("dialog")).toHaveLength(1);
+    expect(within(exportDialog()).queryByRole("combobox", { name: "Período do export" })).toBeNull();
+    await confirm();
+    expect(read.mock.calls[0][1]).toEqual([{ provider: "claude", account: "claude", id: "abcdefgh-1" }]);
+    expect(preview()).toContain("Uma sessão, inteira");
+    expect(preview()).toContain(`${SECRET} pergunta`);
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(screen.getByRole("dialog", { name: "Sessão abcdefgh-1" })).toBeTruthy();
   });
 
   it("shows the conversation of a session on demand and keeps nothing", async () => {
@@ -395,10 +447,11 @@ describe("export and conversation", () => {
     expect(screen.getByRole("dialog").textContent).toContain("Selecione a pasta de novo em Fontes");
     fireEvent.keyDown(window, { key: "Escape" });
     fireEvent.click(screen.getByRole("button", { name: "Exportar para IA" }));
-    fireEvent.click(screen.getByRole("checkbox", { name: "Incluir trechos das conversas" }));
     fireEvent.change(screen.getByRole("combobox", { name: "Período do export" }), { target: { value: "all" } });
     expect(screen.getByRole("dialog").textContent).toContain("Selecione a pasta de novo em Fontes");
-    expect(preview()).toContain("Trechos não incluídos");
+    expect(screen.getByRole("dialog").textContent).toContain("O export leva só as métricas");
+    expect(preview()).toContain("Conversas não incluídas");
+    expect((screen.getByRole("button", { name: "Baixar .md" }) as HTMLButtonElement).disabled).toBe(false);
     expect(read).not.toHaveBeenCalled();
   });
 });

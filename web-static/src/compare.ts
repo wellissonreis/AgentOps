@@ -60,6 +60,12 @@ export const swap = (c: Intervals): Intervals => ({ a1: c.b1, a2: c.b2, b1: c.a1
 /** A year the page accepts: a date being typed passes through year 0002. */
 export const validDay = (s: unknown): s is string => typeof s === "string" && /^(19[7-9]\d|2\d{3})-\d\d-\d\d$/.test(s);
 
+/** The intervals the user chose, when they were chosen. */
+export const storedIntervals = (): Intervals | null => {
+  const v = read<Intervals | null>("cmp", null);
+  return v && [v.a1, v.a2, v.b1, v.b2].every(validDay) ? v : null;
+};
+
 export function summary(a: Agg, from: string, to: string) {
   const days = span(from, to);
   const total = value(a.total, T.total);

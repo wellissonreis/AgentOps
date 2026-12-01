@@ -49,7 +49,8 @@ export function App({ analyze, reader = noReader }: { analyze: Analyze; reader?:
   const [ratings, setRatings] = useState<Ratings>(() => read("ratings", {}));
   const [prices, setPrices] = useState<Prices>(() => read("prices", {}));
   const [open, setOpen] = useState<string | null>(null);
-  const [exporting, setExporting] = useState(false);
+  /** The export dialog, maybe of one session only. */
+  const [exporting, setExporting] = useState<{ session?: string } | null>(null);
   /** The selected files, in memory only: gone on reload. */
   const [sources, setSources] = useState<Source[]>([]);
   const [error, setError] = useState("");
@@ -73,7 +74,7 @@ export function App({ analyze, reader = noReader }: { analyze: Analyze; reader?:
     const changed = () => {
       setHash(location.hash);
       setOpen(null);
-      setExporting(false);
+      setExporting(null);
       document.documentElement.scrollTop = 0;
     };
     addEventListener("hashchange", changed);
@@ -92,7 +93,7 @@ export function App({ analyze, reader = noReader }: { analyze: Analyze; reader?:
     setShown(next);
     setFilters((f) => (has ? f : emptyFilters));
     setOpen(null);
-    setExporting(false);
+    setExporting(null);
   }
 
   useEffect(() => {
@@ -132,7 +133,7 @@ export function App({ analyze, reader = noReader }: { analyze: Analyze; reader?:
     setRatings({});
     setPrices({});
     setOpen(null);
-    setExporting(false);
+    setExporting(null);
     setSources([]);
     setError("");
     setNotice("");
@@ -194,7 +195,7 @@ export function App({ analyze, reader = noReader }: { analyze: Analyze; reader?:
     : null;
   const session = open && data ? data.sessions.find((s) => s.key === open) : undefined;
   const live = { sources, roots: shown?.result.roots ?? [] };
-  const exportButton = <button onClick={() => setExporting(true)}>Exportar para IA</button>;
+  const exportButton = <button onClick={() => setExporting({})}>Exportar para IA</button>;
 
   return (
     <div className="viz-root">
@@ -283,8 +284,15 @@ export function App({ analyze, reader = noReader }: { analyze: Analyze; reader?:
           )}
         </div>
       </main>
-      {view && session && <SessionDialog {...view} session={session} selection={live} reader={reader} close={() => setOpen(null)} />}
-      {view && exporting && <ExportDialog {...view} result={shown!.result} period={filters.period} selection={live} reader={reader} close={() => setExporting(false)} />}
+      {view && session && !exporting && (
+        <SessionDialog {...view} session={session} selection={live} reader={reader} exportSession={() => setExporting({ session: session.key })} close={() => setOpen(null)} />
+      )}
+      {view && exporting && (
+        <ExportDialog
+          {...view} result={shown!.result} period={filters.period} selection={live} reader={reader} close={() => setExporting(null)}
+          comparing={route === "comparar"} session={data!.sessions.find((s) => s.key === exporting.session)}
+        />
+      )}
     </div>
   );
 }

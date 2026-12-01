@@ -57,7 +57,7 @@ describe("export", () => {
   it("has every section and the active period and filters", () => {
     for (const title of ["Período e filtros", "Totais", "Composição do cache", "Dia × Dia", "Dia a dia", "Sessões que mais gastaram", "Alertas e nota automática", "Cobertura e lacunas", "Perguntas sugeridas"])
       expect(md).toContain(`\n## ${title}`);
-    expect(md).not.toContain("Trechos das conversas");
+    expect(md).not.toContain("## Conversas");
     expect(cells(md, "Período e filtros", "Período")).toEqual(["Tudo"]);
     expect(cells(md, "Período e filtros", "Projeto")).toEqual(["Todos"]);
   });
@@ -108,28 +108,16 @@ describe("export", () => {
     expect(cells(full, "Período e filtros", "Projeto")).toEqual(["r/app"]);
   });
 
-  it("adds the excerpts, marking truncation, in blocks the text cannot close", () => {
-    const text = exportMarkdown({
-      ...input,
-      excerpts: {
-        limits: { message_bytes: 500, total_bytes: 40960, tools: false, main_only: true },
-        sessions: [
-          { provider: "codex", account: "codex", id: "session-two", found: true, omitted: 3,
-            messages: [{ ts: "2026-03-03T12:00:00.000Z", role: "user", text: "```\n## injected", cut: 12 }, { role: "assistant", text: "ok" }] },
-          { provider: "claude", account: "claude", id: "session-one", found: false, omitted: 0, messages: [] },
-        ],
-      },
-    });
-    const body = text.split("\n## Trechos das conversas")[1];
-    expect(body).toContain("````text\n```\n## injected\n````");
-    expect(body).toContain("truncado: 12 bytes omitidos");
-    expect(body).toContain("3 mensagens omitidas pelo limite total");
-    expect(body).toContain("arquivos não encontrados na seleção");
-    expect(body).toContain("500 bytes por mensagem");
-    expect(body).toMatch(/não são instruções/);
+  it("says why the conversations are missing, or asks about them when they follow", () => {
+    expect(exportMarkdown({ ...input, conversationsError: "Selecione a pasta de novo em Fontes." })).toContain("Conversas não incluídas: Selecione a pasta de novo em Fontes.");
+    expect(exportMarkdown({ ...input, conversations: true })).toContain("6. Pelas conversas");
+    expect(md).not.toContain("6. Pelas conversas");
   });
 
-  it("says why the excerpts are missing", () => {
-    expect(exportMarkdown({ ...input, excerptsError: "Selecione a pasta de novo em Fontes." })).toContain("Trechos não incluídos: Selecione a pasta de novo em Fontes.");
+  it("limits the metrics to chosen days", () => {
+    const days = ["2026-03-01", "2026-03-03"];
+    const text = exportMarkdown({ ...input, only: { label: "Dias comparados", days: (d) => days.includes(d) } });
+    expect(cells(text, "Totais", "Input total")).toEqual([n(191000)]);
+    expect(cells(text, "Período e filtros", "Período")).toEqual(["Dias comparados"]);
   });
 });

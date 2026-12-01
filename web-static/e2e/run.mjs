@@ -52,6 +52,16 @@ put(`home/.claude-conta2/projects/${dir}/${secretId}.jsonl`, [
     { type: "tool_result", tool_use_id: "toolu_sec2", content: "CMDOUTPUT" }]),
   secretRecord(5, "user", `MARCA-LONGA ${"palavra ".repeat(800)}`),
 ].join("\n") + "\n");
+// A long conversation, above the single-file limit of the export.
+const bigId = "b1b1b1b1-0000-4000-8000-000000000001";
+const bigRecord = (i, type, content, usage) => JSON.stringify({
+  type, uuid: `big-${i}`, sessionId: bigId, cwd: root, version: "2.1.332", timestamp: new Date(Date.parse("2026-01-01T14:00:00Z") + i * 1000).toISOString(),
+  message: { role: type, content, ...(usage && { id: `msg_big${i}`, model: "claude-sonnet-5-5", usage }) },
+});
+put(`home/.claude-conta2/projects/${dir}/${bigId}.jsonl`, [
+  ...Array.from({ length: 70 }, (_, i) => bigRecord(i, "user", `MARCA-BIG-${String(i).padStart(2, "0")} ${"grande ".repeat(2700)}`)),
+  bigRecord(70, "assistant", [{ type: "text", text: "MARCA-BIG-FIM" }], { input_tokens: 10, cache_creation_input_tokens: 0, cache_read_input_tokens: 0, output_tokens: 1 }),
+].join("\n") + "\n");
 // Text of the conversations, which must never be stored.
 const spoken = ["MARCA-", "run the example check", "fix the bug", "palavra palavra"];
 // Decoys that must be ignored.
@@ -174,13 +184,14 @@ try {
   const select = async (...folders) => {
     for (const [folder, logs] of folders) {
       await input.setInputFiles(path.join(tmp, folder));
-      await page.getByText(`· ${logs} logs ·`).waitFor();
+      await page.getByText(`· ${logs} logs ·`).first().waitFor();
+      await page.locator("li", { hasText: path.basename(folder) }).getByText(`· ${logs} logs ·`).first().waitFor();
     }
     await page.getByRole("checkbox", { name: root }).waitFor();
     await page.locator(".spinner").waitFor({ state: "detached" });
     await onlyRoot();
   };
-  const both = [["home/.claude-conta2", 4], ["home/.codex", 5]];
+  const both = [["home/.claude-conta2", 5], ["home/.codex", 5]];
   await select(...both);
   assert.equal(await page.getByText("decoy").count(), 0);
   assert.ok(await page.evaluate(() => window.sawReading), "no reading bar");
@@ -419,6 +430,10 @@ try {
   await conversation(secretId);
   await dialog2.getByText("Selecione a pasta de novo em").waitFor();
   await close();
+  await page.getByRole("button", { name: "Exportar para IA" }).first().click();
+  await dialog2.getByText("Selecione a pasta de novo em Fontes. O export leva só as métricas.").waitFor();
+  assert.ok(await dialog2.getByRole("button", { name: "Baixar .md" }).isEnabled());
+  await close();
   // Other order of selection: the saved state must still apply.
   await open(page, "fontes");
   await select(...[...both].reverse());
@@ -449,42 +464,108 @@ try {
   assert.ok(!(await messages.innerText()).includes("hunter2value"));
   await close();
 
-  // Export: preview, copy and download are the same text; excerpts only when asked.
+  // Export: the conversations by default, confirmed, then copied or downloaded.
   await context.grantPermissions(["clipboard-read", "clipboard-write"], { origin: new URL(url).origin });
+  const preview = dialog2.getByLabel("Prévia do Markdown");
+  const include = dialog2.getByRole("checkbox", { name: "Incluir as conversas" });
+  const confirmBox = dialog2.getByRole("checkbox", { name: /Confirmo/ });
+  const estimate = dialog2.getByTestId("estimate");
+  const button = (name) => dialog2.getByRole("button", { name, exact: true });
+  const save = async (name, ext) => {
+    const [download] = await Promise.all([page.waitForEvent("download"), button(name).click()]);
+    assert.match(download.suggestedFilename(), new RegExp(`^agentops-export-\\d{4}-\\d\\d-\\d\\d\\.${ext}$`));
+    return download.path();
+  };
+  const metrics = (text) => {
+    for (const [label, f] of [["Input total", "input_total"], ["Output", "output_total"], ["Cache lido", "cache_read"]]) {
+      const found = text.split("## Totais")[1].match(new RegExp(`\\| ${label} \\| ([\\d.]+)\\*? \\|`));
+      assert.equal(Number(found[1].replaceAll(".", "")), native.totals.tokens[f], label);
+    }
+  };
+  const marks = (text) => [...text.matchAll(/MARCA-BIG-\d\d/g)].map((m) => m[0]);
+  const bigMarks = Array.from({ length: 70 }, (_, i) => `MARCA-BIG-${String(i).padStart(2, "0")}`);
+
   await open(page, "visao");
   await page.getByRole("button", { name: "Exportar para IA" }).first().click();
   await dialog2.getByRole("combobox", { name: "Período do export" }).selectOption("all");
-  const preview = dialog2.getByLabel("Prévia do Markdown");
-  const include = dialog2.getByRole("checkbox", { name: "Incluir trechos das conversas" });
-  assert.equal(await include.isChecked(), false);
-  const plain = await preview.textContent();
-  noSecrets(plain, "export");
-  for (const s of spoken) assert.ok(!plain.includes(s), `export without excerpts holds ${s}`);
-  for (const [label, f] of [["Input total", "input_total"], ["Output", "output_total"], ["Cache lido", "cache_read"]]) {
-    const found = plain.split("## Totais")[1].match(new RegExp(`\\| ${label} \\| ([\\d.]+)\\*? \\|`));
-    assert.equal(Number(found[1].replaceAll(".", "")), native.totals.tokens[f], label);
-  }
-  await include.check();
-  await dialog2.getByText("revise antes de colar").waitFor();
-  await dialog2.getByRole("combobox", { name: "Por mensagem" }).selectOption("200");
-  await page.waitForFunction(() => document.querySelector('[aria-label="Prévia do Markdown"]').textContent.includes("até 200 bytes"));
-  const full = await preview.textContent();
-  noSecrets(full, "export with excerpts");
-  assert.ok(full.includes("MARCA-PROMPT") && full.includes("MARCA-REPLY"));
-  assert.ok(!full.includes("MARCA-TOOL"), "tool calls are not exported");
-  assert.match(full, /truncado: [\d.]+ bytes omitidos/);
-  const blocks = [...full.split("## Trechos das conversas")[1].matchAll(/^```text\n([\s\S]*?)\n```$/gm)].map((m) => Buffer.byteLength(m[1]));
-  assert.ok(blocks.length > 0 && blocks.every((b) => b <= 200) && blocks.reduce((a, b) => a + b, 0) <= 40 * 1024, `blocks ${blocks}`);
-  await shot("11-export");
-  await dialog2.getByRole("button", { name: "Copiar" }).click();
+  assert.equal(await include.isChecked(), true);
+  await dialog2.getByText("sai no arquivo").waitFor();
+  await estimate.waitFor();
+  assert.match(await estimate.innerText(), /sessões com conversa.*tamanho estimado.*\.zip com \d+ arquivos/s);
+  assert.ok(await button("Baixar .zip").isDisabled() && await button("Copiar resumo").isDisabled(), "no confirmation");
+  await confirmBox.check();
+  const resume = await preview.textContent();
+  noSecrets(resume, "summary");
+  for (const s of spoken) assert.ok(!resume.includes(s), `summary holds ${s}`);
+  metrics(resume);
+  await button("Copiar resumo").click();
   await dialog2.getByText("Copiado.").waitFor();
-  assert.equal(await page.evaluate(() => navigator.clipboard.readText()), full);
-  const [download] = await Promise.all([page.waitForEvent("download"), dialog2.getByRole("button", { name: "Baixar .md" }).click()]);
-  assert.match(download.suggestedFilename(), /^agentops-export-\d{4}-\d\d-\d\d\.md$/);
-  assert.equal(readFileSync(await download.path(), "utf8"), full);
+  assert.equal(await page.evaluate(() => navigator.clipboard.readText()), resume);
+  await shot("11-export");
+
+  const packed = await save("Baixar .zip", "zip");
+  const names = execFileSync("unzip", ["-Z1", packed]).toString().trim().split("\n");
+  assert.equal(names[0], "resumo.md");
+  assert.ok(names.slice(1).every((n) => /^conversas\/\d{4}-\d\d-\d\d-[A-Za-z0-9._-]+\.md$/.test(n)), `${names}`);
+  const contents = names.map((n) => execFileSync("unzip", ["-p", packed, n], { maxBuffer: 1 << 26 }));
+  for (const [i, c] of contents.entries()) assert.ok(c.length <= 1 << 20, `${names[i]}: ${c.length} bytes`);
+  assert.equal(contents[0].toString(), resume);
+  const inZip = contents.map(String).join("\n");
+  noSecrets(inZip, "zip");
+  for (const s of ["MARCA-PROMPT", "MARCA-REPLY", "MARCA-LONGA", "MARCA-BIG-FIM", "SYNTHETIC: run the example check", "fix the bug", "**Ferramenta: Bash**", "**Ferramenta: Read**"])
+    assert.ok(inZip.includes(s), `zip lacks ${s}`);
+  assert.ok(!inZip.includes("MARCA-TOOL") && !inZip.includes("hunter2value"), "tool input or secret in the zip");
+  assert.deepEqual(marks(inZip), bigMarks);
+
+  // With a larger file limit the same fits in one .md, and a smaller message limit truncates.
+  await dialog2.getByRole("combobox", { name: "Por arquivo" }).selectOption("5");
+  await button("Baixar .md").waitFor();
+  assert.equal(await confirmBox.isChecked(), false);
+  await confirmBox.check();
+  const full = await preview.textContent();
+  noSecrets(full, "single .md");
+  metrics(full);
+  assert.deepEqual(marks(full), bigMarks);
+  assert.ok(full.indexOf("MARCA-PROMPT") < full.indexOf("MARCA-REPLY") && full.indexOf("MARCA-REPLY") < full.indexOf("MARCA-LONGA"));
+  // Largest input first: the secret session before the long one.
+  assert.ok(full.indexOf("MARCA-PROMPT") < full.indexOf("MARCA-BIG-00"));
+  assert.equal(readFileSync(await save("Baixar .md", "md"), "utf8"), full);
+  await dialog2.getByRole("combobox", { name: "Por mensagem" }).selectOption("2000");
+  await page.waitForFunction(() => document.querySelector('[aria-label="Prévia do Markdown"]').textContent.includes("até 2.000 caracteres"));
+  const cut = await preview.textContent();
+  assert.match(cut, /truncado: [\d.]+ caracteres omitidos/);
+  const blocks = [...cut.split("## Conversas")[1].matchAll(/^```text\n([\s\S]*?)\n```$/gm)].map((m) => [...m[1]].length);
+  assert.ok(blocks.length > 70 && blocks.every((b) => b <= 2000), `blocks ${Math.max(...blocks)}`);
+  assert.match(await estimate.innerText(), /mensagens truncadas/);
   await page.setViewportSize({ width: 390, height: 800 });
   assert.ok((await page.evaluate(() => document.querySelector(".overlay").scrollWidth)) <= 390, "export dialog too wide");
   await page.setViewportSize({ width: 1280, height: 900 });
+  // Without the conversations: metrics only.
+  await include.uncheck();
+  const plain = await preview.textContent();
+  for (const s of spoken) assert.ok(!plain.includes(s), `export without conversations holds ${s}`);
+  metrics(plain);
+  assert.ok(await button("Baixar .md").isEnabled());
+  await close();
+
+  // Over the comparison, the compared days.
+  await open(page, "comparar");
+  await page.getByRole("button", { name: "Exportar para IA" }).first().click();
+  assert.equal(await dialog2.getByRole("combobox", { name: "Período do export" }).inputValue(), "compared");
+  await preview.getByText(/Dias comparados:/).waitFor();
+  await close();
+
+  // One session, from its dialog.
+  await conversation(secretId);
+  await button("Exportar esta sessão para IA").click();
+  await estimate.waitFor();
+  assert.match(await estimate.innerText(), /1 sessão com conversa, de 1 .*um arquivo \.md/s);
+  await confirmBox.check();
+  const one = readFileSync(await save("Baixar .md", "md"), "utf8");
+  noSecrets(one, "session export");
+  assert.ok(one.includes("MARCA-PROMPT") && !one.includes("MARCA-BIG") && !one.includes("fix the bug"));
+  await page.keyboard.press("Escape");
+  await dialog2.getByRole("button", { name: "Conversa" }).waitFor();
   await close();
 
   // Nothing of the conversations was stored, anywhere the page can write.
@@ -526,7 +607,7 @@ try {
 
   // Two Claude accounts in one analysis (one call per source, same store).
   await page.reload();
-  await select(["home/.claude-conta2", 4], ["second/.claude", 1]);
+  await select(["home/.claude-conta2", 5], ["second/.claude", 1]);
   await analyze();
   await page.getByRole("table", { name: "Indicadores" }).waitFor();
   await open(page, "consumo");
