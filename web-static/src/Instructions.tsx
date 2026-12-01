@@ -65,7 +65,7 @@ export function Privacy() {
       </p>
       <p>
         A análise usa só metadados e contagens (política <code>metadata</code>). O texto das conversas só é exibido se você pedir (aba “Conversa” de
-        uma sessão, ou trechos em “Exportar para IA”): é relido dos arquivos selecionados, sanitizado, fica só em memória e nunca é guardado.
+        uma sessão, ou trechos em “Analisar com IA”): é relido dos arquivos selecionados, sanitizado, fica só em memória e nunca é guardado.
       </p>
       <p>Você precisa confiar no código servido por este endereço: é ele que lê os seus logs.</p>
     </section>

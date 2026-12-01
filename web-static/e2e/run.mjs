@@ -153,6 +153,7 @@ try {
   async function onlySources() {
     assert.deepEqual(await nav.allInnerTexts(), ["Fontes"]);
     assert.equal(await filters.count(), 0);
+    assert.equal(await page.getByRole("button", { name: "Analisar com IA", exact: true }).count(), 0);
     for (const h of ["visao", "comparar", "consumo", "sessoes", "avaliacoes", "projetos", "ajustes", "qualquer"]) {
       await open(page, h);
       await page.waitForFunction(() => location.hash === "#fontes");
@@ -197,14 +198,14 @@ try {
   assert.ok(await page.evaluate(() => window.sawReading), "no reading bar");
 
   async function analyze() {
-    await page.getByRole("button", { name: "Analisar" }).click();
+    await page.getByRole("button", { name: "Ler pastas", exact: true }).click();
     await page.getByText(/Análise concluída em|Falha na análise/).waitFor({ state: "attached", timeout: 60_000 });
     assert.equal(await page.getByRole("alert").count(), 0, await page.locator("main").innerText());
   }
 
   // Hold the WASM so the indicator can be observed, past the 5 s hint.
   held = [];
-  await page.getByRole("button", { name: "Analisar" }).click();
+  await page.getByRole("button", { name: "Ler pastas", exact: true }).click();
   await page.getByRole("button", { name: "Analisando…" }).and(page.locator(":disabled")).waitFor();
   await page.getByText("Carregando o núcleo…").waitFor();
   await page.locator(".spinner").waitFor();
@@ -219,6 +220,11 @@ try {
   const ms = Date.now() - started;
   assert.equal(await hash(), "#comparar");
   assert.deepEqual(await nav.allInnerTexts(), allTabs);
+  assert.equal(await page.getByRole("button", { name: "Analisar com IA", exact: true }).count(), 2);
+  await open(page, "fontes");
+  assert.equal(await page.getByRole("button", { name: "Analisar com IA", exact: true }).count(), 0);
+  assert.equal(await page.getByRole("button", { name: "Ler pastas", exact: true }).count(), 1);
+  await open(page, "comparar");
   assert.equal(await filters.getByRole("combobox", { name: "Período" }).count(), 0);
   assert.equal(await filters.getByRole("combobox").count(), 3);
   assert.equal(await page.getByRole("alert").count(), 0);
@@ -430,7 +436,8 @@ try {
   await conversation(secretId);
   await dialog2.getByText("Selecione a pasta de novo em").waitFor();
   await close();
-  await page.getByRole("button", { name: "Exportar para IA" }).first().click();
+  await page.getByRole("button", { name: "Analisar com IA", exact: true }).first().click();
+  await dialog2.getByText("Mais opções").click();
   await dialog2.getByText("Selecione a pasta de novo em Fontes. O export leva só as métricas.").waitFor();
   assert.ok(await dialog2.getByRole("button", { name: "Baixar .md" }).isEnabled());
   await close();
@@ -471,7 +478,7 @@ try {
   const confirmBox = dialog2.getByRole("checkbox", { name: /Confirmo/ });
   const estimate = dialog2.getByTestId("estimate");
   const button = (name) => dialog2.getByRole("button", { name, exact: true });
-  const instruction = "Quero que analise e me mostre onde posso melhorar, tendo em vista que trabalho orquestrando os dados.";
+  const instruction = "Analise meu consumo de tokens e conversas do AgentOps e me mostre onde posso melhorar.";
   // Keep the real popup gesture while stopping its navigation before it reaches the proxy.
   await page.evaluate(() => {
     window.agentopsOpenedUrls = [];
@@ -482,17 +489,25 @@ try {
     };
   });
   const assistant = async (name, host, attachment) => {
-    const waits = [page.waitForEvent("popup")];
-    if (attachment) waits.push(page.waitForEvent("download"));
-    const [popup, download] = await Promise.all([...waits, button(name).click()]);
+    const [popup] = await Promise.all([page.waitForEvent("popup"), button(name).click()]);
     await popup.waitForLoadState();
     const opened = await page.evaluate(() => window.agentopsOpenedUrls.at(-1));
     const address = new URL(opened);
     assert.equal(address.origin + address.pathname, host);
-    assert.equal(address.searchParams.get("q"), instruction + (attachment ? " O relatório do AgentOps está no arquivo anexado." : " Vou colar abaixo o relatório do AgentOps."));
+    assert.equal(address.searchParams.get("q"), instruction + (attachment ? " O relatório está no arquivo anexado." : " Vou colar o relatório abaixo."));
     assert.ok(opened.includes("q="));
     await popup.close();
-    return download;
+    if (attachment) {
+      const card = dialog2.locator(".file-card");
+      await card.getByText("Arraste este cartão para o chat").waitFor();
+      const drag = await card.evaluate((node) => {
+        const transfer = new DataTransfer();
+        node.dispatchEvent(new DragEvent("dragstart", { bubbles: true, dataTransfer: transfer }));
+        return { name: transfer.files[0]?.name, size: transfer.files[0]?.size, download: transfer.getData("DownloadURL") };
+      });
+      assert.ok(drag.size > 0 && drag.download.includes(drag.name));
+      return drag.name;
+    }
   };
   const save = async (name, ext) => {
     const [download] = await Promise.all([page.waitForEvent("download"), button(name).click()]);
@@ -509,18 +524,18 @@ try {
   const bigMarks = Array.from({ length: 70 }, (_, i) => `MARCA-BIG-${String(i).padStart(2, "0")}`);
 
   await open(page, "visao");
-  await page.getByRole("button", { name: "Exportar para IA" }).first().click();
+  await page.getByRole("button", { name: "Analisar com IA", exact: true }).first().click();
+  await dialog2.getByText("Mais opções").click();
   await dialog2.getByRole("combobox", { name: "Período do export" }).selectOption("all");
   assert.equal(await include.isChecked(), true);
   await dialog2.getByText("sai no arquivo").waitFor();
   await estimate.waitFor();
   assert.match(await estimate.innerText(), /sessões com conversa.*tamanho estimado.*\.zip com \d+ arquivos/s);
-  assert.ok(await button("Baixar .zip").isDisabled() && await button("Copiar resumo").isDisabled() && await button("Abrir no Claude").isDisabled(), "no confirmation");
+  assert.ok(await button("Baixar .zip").isDisabled() && await button("Copiar resumo").isDisabled() && await button("Claude").isDisabled(), "no confirmation");
   await confirmBox.check();
   const resume = await preview.textContent();
   assert.ok(resume.startsWith(instruction));
-  assert.match((await assistant("Abrir no Claude", "https://claude.ai/new", true)).suggestedFilename(), /\.zip$/);
-  await dialog2.getByText(/Arquivo baixado.*arraste o arquivo/).waitFor();
+  assert.match(await assistant("Claude", "https://claude.ai/new", true), /\.zip$/);
   noSecrets(resume, "summary");
   for (const s of spoken) assert.ok(!resume.includes(s), `summary holds ${s}`);
   metrics(resume);
@@ -549,7 +564,7 @@ try {
   assert.equal(await confirmBox.isChecked(), false);
   await confirmBox.check();
   const full = await preview.textContent();
-  assert.match((await assistant("Abrir no ChatGPT", "https://chatgpt.com/", true)).suggestedFilename(), /\.md$/);
+  assert.match(await assistant("ChatGPT", "https://chatgpt.com/", true), /\.md$/);
   noSecrets(full, "single .md");
   metrics(full);
   assert.deepEqual(marks(full), bigMarks);
@@ -570,15 +585,15 @@ try {
   // Without the conversations: metrics only.
   await include.uncheck();
   const plain = await preview.textContent();
-  await assistant("Abrir no Claude", "https://claude.ai/new", false);
+  await assistant("Claude", "https://claude.ai/new", false);
   assert.equal(await page.evaluate(() => navigator.clipboard.readText()), plain);
-  await dialog2.getByText(/Relatório completo copiado.*cole com Ctrl\+V/).waitFor();
-  await assistant("Abrir no ChatGPT", "https://chatgpt.com/", false);
+  await dialog2.getByText(/Cole com Ctrl\+V no chat/).waitFor();
+  await assistant("ChatGPT", "https://chatgpt.com/", false);
   assert.deepEqual(await page.evaluate(() => window.agentopsOpenedUrls), [
-    `https://claude.ai/new?${new URLSearchParams({ q: instruction + " O relatório do AgentOps está no arquivo anexado." })}`,
-    `https://chatgpt.com/?${new URLSearchParams({ q: instruction + " O relatório do AgentOps está no arquivo anexado." })}`,
-    `https://claude.ai/new?${new URLSearchParams({ q: instruction + " Vou colar abaixo o relatório do AgentOps." })}`,
-    `https://chatgpt.com/?${new URLSearchParams({ q: instruction + " Vou colar abaixo o relatório do AgentOps." })}`,
+    `https://claude.ai/new?${new URLSearchParams({ q: instruction + " O relatório está no arquivo anexado." })}`,
+    `https://chatgpt.com/?${new URLSearchParams({ q: instruction + " O relatório está no arquivo anexado." })}`,
+    `https://claude.ai/new?${new URLSearchParams({ q: instruction + " Vou colar o relatório abaixo." })}`,
+    `https://chatgpt.com/?${new URLSearchParams({ q: instruction + " Vou colar o relatório abaixo." })}`,
   ]);
   assert.equal(await page.evaluate(() => navigator.clipboard.readText()), plain);
   for (const s of spoken) assert.ok(!plain.includes(s), `export without conversations holds ${s}`);
@@ -588,14 +603,16 @@ try {
 
   // Over the comparison, the compared days.
   await open(page, "comparar");
-  await page.getByRole("button", { name: "Exportar para IA" }).first().click();
+  await page.getByRole("button", { name: "Analisar com IA", exact: true }).first().click();
+  await dialog2.getByText("Mais opções").click();
   assert.equal(await dialog2.getByRole("combobox", { name: "Período do export" }).inputValue(), "compared");
   await preview.getByText(/Dias comparados:/).waitFor();
   await close();
 
   // One session, from its dialog.
   await conversation(secretId);
-  await button("Exportar esta sessão para IA").click();
+  await button("Analisar com IA").click();
+  await dialog2.getByText("Mais opções").click();
   await estimate.waitFor();
   assert.match(await estimate.innerText(), /1 sessão com conversa, de 1 .*um arquivo \.md/s);
   await confirmBox.check();

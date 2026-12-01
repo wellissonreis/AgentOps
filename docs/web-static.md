@@ -22,7 +22,7 @@ Sem dados analisados só existe a aba **Fontes**: as outras abas e os filtros n�
 1. "Adicionar pasta", uma por vez. Cada pasta vira uma fonte, com conta editável.
 2. Em "Projetos a incluir", as sugestões são os diretórios de trabalho gravados nos logs. **Todos começam marcados**, inclusive projetos que o usuário talvez não queira incluir; a página só informa que entram os tokens das conversas feitas dentro dos marcados. Outros caminhos entram por "+ Adicionar projeto manualmente". Desmarcar uma subpasta não a exclui se a pasta acima continuar marcada.
 3. Opcional, antes de analisar: "Lembrar neste navegador".
-4. "Analisar" (desabilitado, com o motivo, enquanto faltar algo; leitura e análise têm barra de progresso). A primeira análise com dados (ou a carga de um resultado lembrado) mostra todas as abas e abre `#comparar`. Sem nenhum registro de uso, a página fica em Fontes e explica o motivo. "Cobertura e lacunas" fica em Fontes.
+4. "Ler pastas" (desabilitado, com o motivo, enquanto faltar algo; leitura e análise têm barra de progresso). A primeira análise com dados (ou a carga de um resultado lembrado) mostra todas as abas e abre `#comparar`. Sem nenhum registro de uso, a página fica em Fontes e explica o motivo. "Cobertura e lacunas" fica em Fontes.
 
 ## Abas
 | Aba | Conteúdo |
@@ -59,7 +59,7 @@ Acima de 1 GB selecionado a página avisa antes de analisar. Medido em 2026-12-0
 | | Primeira análise, com "Lembrar" | Após recarregar |
 |---|---|---|
 | Selecionar a pasta | 4,6 s | 4,5 s |
-| Analisar | 134 s | 8,5 s |
+| Ler pastas | 134 s | 8,5 s |
 | Pico de PSS (navegador inteiro / maior processo) | 1,26 / 1,04 GB | 0,89 / 0,71 GB |
 | Maior travada da thread da página | 1,0 s | 0,9 s |
 | Maior tempo com a % parada | 4,5 s | 1,5 s |
@@ -72,9 +72,9 @@ umask 077; work=$(mktemp -d /var/tmp/agentops.XXXXXX); mkdir -p "$work/data/.cla
 ```
 
 ## Exportar para IA
-Botão no cabeçalho, em `#visao` e `#comparar`, e "Exportar esta sessão para IA" no detalhe da sessão. Gera os arquivos no navegador, com prévia; depois "Copiar" ou "Baixar". Nada é enviado.
+O botão “Analisar com IA” aparece após a análise no cabeçalho, exceto em Fontes, e em `#visao`, `#comparar` e no detalhe da sessão. O diálogo oferece Claude e ChatGPT; escopo, limites, inclusão de conversas, prévia, cópia e download ficam em “Mais opções”. A confirmação para levar conversas continua obrigatória.
 
-Na prévia, "Abrir no Claude" e "Abrir no ChatGPT" abrem o serviço em outra aba com uma breve instrução de análise. Um Markdown de até 100 KiB é copiado integralmente para colar no chat; arquivos maiores ou ZIP são baixados para arrastar ao chat. A página informa cada passo e o conteúdo do relatório só é enviado quando a pessoa o cola ou anexa. Se a cópia automática falhar, a prévia é selecionada para copiar manualmente. Os botões obedecem à mesma confirmação de conversas do export.
+Claude e ChatGPT abrem em outra aba com a pergunta escolhida. Para Markdown de até 100 KiB, o relatório é copiado para colar no chat. Para ZIP ou Markdown maior, aparece um cartão arrastável com alternativa de download; o suporte ao arraste de arquivos depende do navegador e do destino. O relatório só é compartilhado quando a pessoa o cola ou anexa. Se a cópia falhar, a prévia é aberta e selecionada para cópia manual. A pergunta pode ser editada, fica no localStorage e também inicia o Markdown; apenas a pergunta é incluída no endereço aberto, nunca o relatório.
 
 **Escopo.** As sessões dos filtros (período escolhido no diálogo, começando no da página; projeto, modelo e conta), da maior para a menor em input. Aberto sobre `#comparar`, começa em "Dias comparados": os dois dias do Dia × Dia ou os intervalos A e B, conforme o modo, também nas métricas. Pelo detalhe da sessão: só ela, sem filtros. Em todos os casos a conversa de cada sessão vai **inteira**, mesmo a parte fora do período.
 
@@ -113,7 +113,7 @@ A análise usa sempre `metadata`, enviada explicitamente ao núcleo. A página n
 ## Lembrar e reimportar
 Desligado por padrão e nada dos logs é gravado sem marcar (a abertura da página cria um banco IndexedDB vazio, só para consultar). Marcado, a página grava no IndexedDB `agentops`, numa única transação, o resultado agregado e o estado do núcleo (`agentopsSaveState`; `null` mantém o já gravado). Na análise seguinte o estado volta por `agentopsLoadState` e só o que mudou é lido. A caixa continua marcada enquanto houver dados salvos; desmarcá-la não os apaga. "Apagar dados lembrados" (Ajustes) remove o banco inteiro e as chaves `agentops.*` do localStorage, e volta a só Fontes.
 
-No localStorage, mesmo sem "Lembrar", fica o que o usuário digita: dias e intervalos comparados e o modo (`agentops.cmpDays`, `agentops.cmp`, `agentops.cmpMode`), preços (`agentops.prices`) e avaliações (`agentops.ratings`, por `provedor/conta/ID da sessão`).
+No localStorage, mesmo sem "Lembrar", fica o que o usuário digita: dias e intervalos comparados e o modo (`agentops.cmpDays`, `agentops.cmp`, `agentops.cmpMode`), pergunta para análise (`agentops.analysisQuestion`), preços (`agentops.prices`) e avaliações (`agentops.ratings`, por `provedor/conta/ID da sessão`).
 
 Resultado ou estado lembrados por uma versão anterior da página não são usados: ela pede nova análise e lê tudo de novo (registros de logs que não existem mais se perdem).
 

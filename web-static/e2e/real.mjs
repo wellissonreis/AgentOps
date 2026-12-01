@@ -66,7 +66,7 @@ try {
       await input.setInputFiles(dir, { timeout: 120_000 });
       await page.getByText(/Lendo (a seleção|arquivos)…/).waitFor({ state: "hidden", timeout: 120_000 });
     }
-    await page.getByRole("button", { name: "Analisar" }).and(page.locator(":enabled")).waitFor({ timeout: 120_000 });
+    await page.getByRole("button", { name: "Ler pastas", exact: true }).and(page.locator(":enabled")).waitFor({ timeout: 120_000 });
     const selectMs = Date.now() - mark;
     roots = await page.locator("label.root code").allInnerTexts();
     // Every detected root starts checked; remembering is opted into once.
@@ -77,7 +77,7 @@ try {
     assert.ok(await remember.isChecked());
 
     mark = Date.now();
-    await page.getByRole("button", { name: "Analisar" }).click();
+    await page.getByRole("button", { name: "Ler pastas", exact: true }).click();
     await page.getByText(/Análise concluída em/).waitFor({ state: "attached", timeout: 600_000 });
     const shownMs = Date.now() - mark;
     await page.getByText("Lembrado neste navegador").waitFor({ timeout: 60_000 });

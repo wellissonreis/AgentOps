@@ -25,6 +25,7 @@ export interface ExportInput {
   /** Narrows the metrics to chosen days (comparison) in place of the period. */
   only?: { label: string; days?(day: string): boolean };
   /** Conversations follow; or why they do not. */
+  question?: string;
   conversations?: boolean;
   conversationsError?: string;
 }
@@ -56,7 +57,7 @@ const flagKind = (text: string) =>
 /** Repeated folder names are labeled by full path on the page: keeps the last two parts. */
 export const shortLabel = (label: string) => (label.includes("/") ? label.split("/").filter(Boolean).slice(-2).join("/") : label);
 
-export const analysisRequest = "Quero que analise e me mostre onde posso melhorar, tendo em vista que trabalho orquestrando os dados.";
+export const analysisRequest = "Analise meu consumo de tokens e conversas do AgentOps e me mostre onde posso melhorar.";
 
 export function exportMarkdown(x: ExportInput): string {
   const { data, result, filters, prices, ratings, days, now = new Date() } = x;
@@ -69,7 +70,7 @@ export function exportMarkdown(x: ExportInput): string {
   const section = (title: string, ...blocks: string[]) => out.push(`## ${title}`, ...blocks);
 
   out.push(
-    analysisRequest,
+    x.question ?? analysisRequest,
     "# AgentOps — tokens dos meus agentes de código",
     `Gerado em ${now.toLocaleString("pt-BR")} no navegador; a página não envia nada. “—” = não informado pela fonte (não é zero); “*” = soma parcial. Contagens observadas nos logs; não são a fatura do provedor.`,
   );

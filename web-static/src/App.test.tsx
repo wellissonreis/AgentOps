@@ -55,7 +55,7 @@ const go = (hash: string) =>
     location.hash = hash;
     dispatchEvent(new Event("hashchange"));
   });
-const analyzeButton = () => screen.getByRole("button", { name: "Analisar" }) as HTMLButtonElement;
+const analyzeButton = () => screen.getByRole("button", { name: /^Ler pastas$/ }) as HTMLButtonElement;
 const row = (table: string, key: string) => screen.getByRole("table", { name: table }).querySelector(`tr[data-row="${key}"]`)!;
 
 async function analyzed(analyze: Parameters<typeof App>[0]["analyze"]) {
@@ -71,6 +71,7 @@ describe("without data", () => {
     history.replaceState(null, "", "#comparar");
     render(<App analyze={vi.fn()} />);
     expect(tabs()).toEqual(["Fontes"]);
+    expect(screen.queryByRole("button", { name: /^Analisar com IA$/ })).toBeNull();
     expect(location.hash).toBe("#fontes");
     for (const hash of ["#visao", "#comparar", "#ajustes", "#qualquer"]) {
       await go(hash);
@@ -97,6 +98,7 @@ describe("without data", () => {
     await analyzed(ok(none));
     await screen.findByText(/Nenhum registro de uso/);
     expect(tabs()).toEqual(["Fontes"]);
+    expect(screen.queryByRole("button", { name: /^Analisar com IA$/ })).toBeNull();
     expect(location.hash).toBe("#fontes");
     expect(screen.getByRole("list", { name: "Lacunas" }).textContent).toContain("2 linhas ilegíveis");
   });
@@ -109,6 +111,12 @@ describe("with data", () => {
     await screen.findByRole("table", { name: "Indicadores" });
     expect(location.hash).toBe("#comparar");
     expect(tabs()).toEqual(["Visão geral", "Comparar A × B", "Consumo", "Sessões", "Avaliações", "Projetos", "Fontes", "Ajustes"]);
+    expect(screen.getAllByRole("button", { name: /^Analisar com IA$/ })).toHaveLength(2);
+    await go("#fontes");
+    expect(screen.queryByRole("button", { name: /^Analisar com IA$/ })).toBeNull();
+    expect(analyzeButton()).toBeTruthy();
+    await go("#comparar");
+    expect(screen.getAllByRole("button", { name: /^Analisar com IA$/ })).toHaveLength(2);
     expect(analyze.mock.calls[0][1]).toEqual(["/r/app"]);
     expect(analyze.mock.calls[0][2]).toEqual({ remember: false, state: undefined });
 
@@ -261,7 +269,7 @@ describe("analysis", () => {
     await screen.findByRole("checkbox", { name: "/r/app" });
     vi.useFakeTimers();
     try {
-      fireEvent.click(screen.getByRole("button", { name: "Analisar" }));
+      fireEvent.click(screen.getByRole("button", { name: /^Ler pastas$/ }));
       await act(() => vi.advanceTimersByTimeAsync(1000));
       expect((screen.getByRole("button", { name: "Analisando…" }) as HTMLButtonElement).disabled).toBe(true);
       expect(screen.getByText("Analisando os logs (Claude, conta claude)…")).toBeTruthy();
@@ -277,7 +285,7 @@ describe("analysis", () => {
       expect(bar().parentElement!.textContent).toBe("25% · arquivo 2 de 4 · 2 de 8 MB · cerca de 15 s restantes");
       await act(async () => finish());
       expect(document.querySelector(".spinner")).toBeNull();
-      expect(screen.getByRole("button", { name: "Analisar", hidden: true })).toBeTruthy();
+      expect(screen.getByRole("button", { name: /^Ler pastas$/, hidden: true })).toBeTruthy();
       expect(bar().value).toBe(100);
       expect(bar().parentElement!.textContent).toContain("arquivo 4 de 4 · 8 de 8 MB");
     } finally {
@@ -299,9 +307,9 @@ describe("analysis", () => {
     pick(".claude/projects/-r-app/s.jsonl");
     const box = await screen.findByRole("checkbox", { name: "/r/app" });
     fireEvent.click(box);
-    expect((screen.getByRole("button", { name: "Analisar" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: /^Ler pastas$/ }) as HTMLButtonElement).disabled).toBe(true);
     fireEvent.click(box);
-    fireEvent.click(screen.getByRole("button", { name: "Analisar" }));
+    fireEvent.click(screen.getByRole("button", { name: /^Ler pastas$/ }));
     expect((await screen.findByRole("alert")).textContent).toContain("boom");
   });
 });
@@ -324,7 +332,8 @@ describe("export and conversation", () => {
     await screen.findByRole("table", { name: "Indicadores" });
   }
 
-  const exportDialog = () => screen.getByRole("dialog", { name: "Exportar para IA" });
+  const exportDialog = () => screen.getByRole("dialog", { name: /^Analisar com IA$/ });
+  const options = () => fireEvent.click(within(exportDialog()).getByText("Mais opções"));
   const button = (name: string) => within(exportDialog()).getByRole("button", { name }) as HTMLButtonElement;
   const confirm = () => within(exportDialog()).findByRole("checkbox", { name: /Confirmo/ });
   const choose = (name: string, value: string) => fireEvent.change(within(exportDialog()).getByRole("combobox", { name }), { target: { value } });
@@ -335,8 +344,9 @@ describe("export and conversation", () => {
     Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
     await opened(read);
     await go("#visao");
-    expect(screen.getAllByRole("button", { name: "Exportar para IA" })).toHaveLength(2); // header and tab
-    fireEvent.click(screen.getAllByRole("button", { name: "Exportar para IA" })[1]);
+    expect(screen.getAllByRole("button", { name: /^Analisar com IA$/ })).toHaveLength(2); // header and tab
+    fireEvent.click(screen.getAllByRole("button", { name: /^Analisar com IA$/ })[1]);
+    options();
     choose("Período do export", "all");
     const box = within(exportDialog()).getByRole("checkbox", { name: "Incluir as conversas" }) as HTMLInputElement;
     expect(box.checked).toBe(true);
@@ -373,6 +383,18 @@ describe("export and conversation", () => {
     expect(document.body.textContent).not.toContain(SECRET);
   });
 
+  it("saves the edited question and uses it in the export", async () => {
+    await opened(reader());
+    fireEvent.click(screen.getAllByRole("button", { name: /^Analisar com IA$/ })[0]);
+    fireEvent.click(within(exportDialog()).getByRole("button", { name: "editar pergunta" }));
+    fireEvent.change(within(exportDialog()).getByRole("textbox", { name: "Pergunta" }), { target: { value: "Minha pergunta personalizada?" } });
+    expect(preview().startsWith("Minha pergunta personalizada?")).toBe(true);
+    fireEvent.keyDown(window, { key: "Escape" });
+    fireEvent.click(screen.getAllByRole("button", { name: /^Analisar com IA$/ })[0]);
+    expect(preview().startsWith("Minha pergunta personalizada?")).toBe(true);
+    expect(JSON.parse(localStorage.getItem("agentops.analysisQuestion")!)).toBe("Minha pergunta personalizada?");
+  });
+
   it("offers a zip above the file limit and copies the summary only", async () => {
     const read = vi.fn().mockImplementation(async (_s, refs: object[]) => ({
       sessions: refs.map((r) => ({ ...r, found: true, messages: Array.from({ length: 20 }, () => ({ role: "user", text: `${SECRET} ${"x".repeat(60_000)}` })) })),
@@ -380,7 +402,8 @@ describe("export and conversation", () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
     await opened(read);
-    fireEvent.click(screen.getAllByRole("button", { name: "Exportar para IA" })[0]);
+    fireEvent.click(screen.getAllByRole("button", { name: /^Analisar com IA$/ })[0]);
+    options();
     choose("Período do export", "all");
     fireEvent.click(await confirm());
     expect(button("Baixar .zip")).toBeTruthy();
@@ -394,7 +417,8 @@ describe("export and conversation", () => {
     const read = reader();
     await opened(read);
     localStorage.setItem("agentops.cmpDays", JSON.stringify({ a: "2026-01-02", b: "2025-12-31" }));
-    fireEvent.click(screen.getAllByRole("button", { name: "Exportar para IA" })[0]);
+    fireEvent.click(screen.getAllByRole("button", { name: /^Analisar com IA$/ })[0]);
+    options();
     expect((within(exportDialog()).getByRole("combobox", { name: "Período do export" }) as HTMLSelectElement).value).toBe("compared");
     await confirm();
     expect(preview()).toContain("Dias comparados: 2026-01-02 e 2025-12-31");
@@ -407,7 +431,8 @@ describe("export and conversation", () => {
     await go("#sessoes");
     fireEvent.change(screen.getByRole("combobox", { name: "Período" }), { target: { value: "all" } });
     fireEvent.click(row("Sessões", "claude/claude/abcdefgh-1"));
-    fireEvent.click(screen.getByRole("button", { name: "Exportar esta sessão para IA" }));
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: /^Analisar com IA$/ }));
+    options();
     expect(screen.getAllByRole("dialog")).toHaveLength(1);
     expect(within(exportDialog()).queryByRole("combobox", { name: "Período do export" })).toBeNull();
     await confirm();
@@ -448,7 +473,8 @@ describe("export and conversation", () => {
     fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Conversa" }));
     expect(screen.getByRole("dialog").textContent).toContain("Selecione a pasta de novo em Fontes");
     fireEvent.keyDown(window, { key: "Escape" });
-    fireEvent.click(screen.getByRole("button", { name: "Exportar para IA" }));
+    fireEvent.click(screen.getByRole("button", { name: /^Analisar com IA$/ }));
+    options();
     fireEvent.change(screen.getByRole("combobox", { name: "Período do export" }), { target: { value: "all" } });
     expect(screen.getByRole("dialog").textContent).toContain("Selecione a pasta de novo em Fontes");
     expect(screen.getByRole("dialog").textContent).toContain("O export leva só as métricas");

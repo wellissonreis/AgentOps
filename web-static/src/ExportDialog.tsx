@@ -7,7 +7,7 @@ import { bundle, bytes, type Bundle } from "./conversationExport";
 import { agg, dayKey, noFilters, periodRange, periods, type Data, type Period, type SessionInfo } from "./data";
 import { analysisRequest, exportMarkdown, largest, onDays, shortLabel, type ExportInput } from "./export";
 import { n } from "./format";
-import { read } from "./local";
+import { read, write } from "./local";
 import { useModal } from "./modal";
 import type { Limits, ReadResponse, Result } from "./types";
 import type { ViewProps } from "./views";
@@ -69,6 +69,9 @@ export function ExportDialog(props: Props) {
   const [loaded, setLoaded] = useState<{ key: string; response?: ReadResponse; error?: string } | null>(null);
   const [confirmed, setConfirmed] = useState<Bundle | null>(null);
   const [status, setStatus] = useState("");
+  const [question, setQuestion] = useState(() => read("analysisQuestion", analysisRequest));
+  const [editing, setEditing] = useState(false);
+  const [attachment, setAttachment] = useState<{ blob: Blob; name: string; url: string } | null>(null);
   const preview = useRef<HTMLPreElement>(null);
   const [now] = useState(() => new Date());
 
@@ -119,7 +122,7 @@ export function ExportDialog(props: Props) {
   const summary = exportMarkdown({
     data: scope, result, period: chosen, only, filters, prices, ratings, projectLabel, now,
     days: storedDays() ?? defaultDays(scope, now),
-    conversations: !!response,
+    question, conversations: !!response,
     conversationsError: problem || undefined,
   });
   const out = useMemo(() => {
@@ -136,6 +139,14 @@ export function ExportDialog(props: Props) {
   const text = out?.text ?? summary;
   useEffect(() => setStatus(""), [text, out]);
   const blocked = loading || (!!out && confirmed !== out);
+  useEffect(() => { setAttachment(null); }, [text, out]);
+  useEffect(() => () => { if (attachment) URL.revokeObjectURL(attachment.url); }, [attachment]);
+
+  function makeFile() {
+    const isZip = !!out?.files;
+    const blob = isZip ? new Blob([zip(out!.files!, now)], { type: "application/zip" }) : new Blob([text], { type: "text/markdown;charset=utf-8" });
+    return { blob, name: `agentops-export-${dayKey(now)}.${isZip ? "zip" : "md"}` };
+  }
 
   async function copy() {
     try {
@@ -148,9 +159,8 @@ export function ExportDialog(props: Props) {
   }
 
   function download() {
-    const blob = out?.files ? new Blob([zip(out.files, now)], { type: "application/zip" }) : new Blob([text], { type: "text/markdown;charset=utf-8" });
+    const { blob, name } = makeFile();
     const url = URL.createObjectURL(blob);
-    const name = `agentops-export-${dayKey(now)}.${out?.files ? "zip" : "md"}`;
     const link = Object.assign(document.createElement("a"), { href: url, download: name });
     document.body.append(link);
     link.click();
@@ -160,21 +170,24 @@ export function ExportDialog(props: Props) {
 
   async function openAssistant(target: "claude" | "chatgpt") {
     const attachment = !!out?.files || bytes(text) > 100 * 1024;
-    const instruction = analysisRequest + (attachment
-      ? " O relatório do AgentOps está no arquivo anexado."
-      : " Vou colar abaixo o relatório do AgentOps.");
+    const instruction = question + (attachment
+      ? " O relatório está no arquivo anexado."
+      : " Vou colar o relatório abaixo.");
     const url = new URL(target === "claude" ? "https://claude.ai/new" : "https://chatgpt.com/");
     url.searchParams.set("q", instruction);
     window.open(url.toString(), "_blank", "noopener,noreferrer");
     if (attachment) {
-      download();
-      setStatus("Arquivo baixado. Na nova aba, arraste o arquivo para o chat. O conteúdo sai do navegador só quando você colar ou anexar.");
+      const file = makeFile();
+      setAttachment({ ...file, url: URL.createObjectURL(file.blob) });
+      setStatus("Arraste este cartão para o chat.");
       return;
     }
     try {
       await navigator.clipboard.writeText(text);
-      setStatus("Relatório completo copiado. Na nova aba, cole com Ctrl+V. O conteúdo sai do navegador só quando você colar ou anexar.");
+      setAttachment(null);
+      setStatus("Cole com Ctrl+V no chat.");
     } catch {
+      preview.current?.closest("details")?.setAttribute("open", "");
       getSelection()?.selectAllChildren(preview.current!);
       setStatus("Não foi possível copiar: a prévia está selecionada. Use Ctrl+C e, na nova aba, cole com Ctrl+V. O conteúdo sai do navegador só quando você colar ou anexar.");
     }
@@ -182,14 +195,32 @@ export function ExportDialog(props: Props) {
 
   return (
     <div className="overlay" onClick={(e) => e.target === e.currentTarget && close()}>
-      <div className="dialog" role="dialog" aria-modal="true" aria-label="Exportar para IA">
+      <div className="dialog" role="dialog" aria-modal="true" aria-label="Analisar com IA">
         <div className="head">
           <div>
-            <h2>Exportar para IA</h2>
-            <div className="muted small">Confira a prévia e leve o arquivo você mesmo. A página não envia nada.</div>
+            <h2>Analisar com IA</h2>
+            <div className="muted small">O relatório só é compartilhado quando você colar ou anexar no chat.</div>
           </div>
           <button ref={button} onClick={close}>Fechar</button>
         </div>
+        <div className="ai-actions">
+          <button className="primary" disabled={blocked} onClick={() => void openAssistant("claude")}>Claude</button>
+          <button className="primary" disabled={blocked} onClick={() => void openAssistant("chatgpt")}>ChatGPT</button>
+        </div>
+        <div><button className="question-link" onClick={() => setEditing(!editing)}>editar pergunta</button></div>
+        {editing && <label>Pergunta<textarea value={question} onChange={(e) => { setQuestion(e.target.value); write("analysisQuestion", e.target.value); }} placeholder="Ex.: analise minha orquestração de agentes" /></label>}
+        {status && <p role="status">{status}</p>}
+        {attachment && <div className="file-card" draggable onDragStart={(e) => {
+          try { e.dataTransfer.items.add(new File([attachment.blob], attachment.name, { type: attachment.blob.type })); } catch { /* Browser may reject synthetic files. */ }
+          e.dataTransfer.setData("DownloadURL", `${attachment.blob.type}:${attachment.name}:${attachment.url}`);
+          e.dataTransfer.setData("text/plain", attachment.name);
+        }}><strong>{attachment.name}</strong><p>Arraste este cartão para o chat</p><a href={attachment.url} download={attachment.name}>baixar</a></div>}
+        {loading && <p role="status">Lendo as conversas de {n(refs.length)} sessões…</p>}
+        {problem && <p role="alert" className="error">Conversas não incluídas: {problem} O export leva só as métricas.</p>}
+        {!!partial && <p role="alert" className="error">Algumas sessões não puderam ser lidas por inteiro. {reselect}</p>}
+        {out && <p className="muted small">O relatório inclui texto das conversas; revise em Mais opções antes de compartilhar.</p>}
+        {out && <label className="root"><input type="checkbox" checked={confirmed === out} onChange={(e) => setConfirmed(e.target.checked ? out : null)} /> Confirmo: quero levar o texto das conversas</label>}
+        <details><summary>Mais opções</summary>
         {session ? (
           <p className="muted small">Só a sessão {session.id}, inteira.</p>
         ) : (
@@ -226,9 +257,6 @@ export function ExportDialog(props: Props) {
             </div>
           </>
         )}
-        {loading && <p role="status">Lendo as conversas de {n(refs.length)} sessões…</p>}
-        {problem && <p role="alert" className="error">Conversas não incluídas: {problem} O export leva só as métricas.</p>}
-        {!!partial && <p role="alert" className="error">Algumas sessões não puderam ser lidas por inteiro. {reselect}</p>}
         {out && (
           <>
             <p data-testid="estimate">
@@ -237,19 +265,15 @@ export function ExportDialog(props: Props) {
               {!!out.truncated && ` · ${n(out.truncated)} mensagens truncadas`}
               {!!out.omitted && ` · ${n(out.omitted)} mensagens omitidas pelo limite total`}
             </p>
-            <label className="root">
-              <input type="checkbox" checked={confirmed === out} onChange={(e) => setConfirmed(e.target.checked ? out : null)} /> Confirmo: quero
-              levar o texto das conversas
-            </label>
           </>
         )}
         <p>
           <button className="primary" disabled={blocked} onClick={() => void copy()}>{out?.files ? "Copiar resumo" : "Copiar"}</button>{" "}
           <button disabled={blocked} onClick={download}>{out?.files ? "Baixar .zip" : "Baixar .md"}</button>{" "}
-          <button disabled={blocked} onClick={() => void openAssistant("claude")}>Abrir no Claude</button>{" "}
-          <button disabled={blocked} onClick={() => void openAssistant("chatgpt")}>Abrir no ChatGPT</button> {status && <span role="status">{status}</span>}
+
         </p>
         <pre className="preview" aria-label="Prévia do Markdown" tabIndex={0} ref={preview}>{text}</pre>
+        </details>
       </div>
     </div>
   );

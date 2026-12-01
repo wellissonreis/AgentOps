@@ -195,7 +195,7 @@ export function App({ analyze, reader = noReader }: { analyze: Analyze; reader?:
     : null;
   const session = open && data ? data.sessions.find((s) => s.key === open) : undefined;
   const live = { sources, roots: shown?.result.roots ?? [] };
-  const exportButton = <button onClick={() => setExporting({})}>Exportar para IA</button>;
+  const exportButton = <button className="primary" onClick={() => setExporting({})}>Analisar com IA</button>;
 
   return (
     <div className="viz-root">
@@ -208,7 +208,7 @@ export function App({ analyze, reader = noReader }: { analyze: Analyze; reader?:
             </a>
             <span className="tagline">tokens dos seus agentes de código</span>
             {all && <span className="pill">{n(data!.requests.length)} requisições · {n(data!.sessions.filter((s) => s.requests.length).length)} sessões</span>}
-            {all && exportButton}
+            {available && route !== "fontes" && exportButton}
           </div>
           <nav className="tabs" aria-label="Abas">
             {tabs.filter(([id]) => available || id === "fontes").map(([id, label]) => (

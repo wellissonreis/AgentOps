@@ -37,7 +37,7 @@ export function SessionDialog({ data, session, prices, ratings, rate, close, pro
           </div>
           <button ref={button} onClick={close}>Fechar</button>
         </div>
-        <div><button onClick={exportSession}>Exportar esta sessão para IA</button></div>
+        <div><button className="primary" onClick={exportSession}>Analisar com IA</button></div>
         <div className="seg" role="group" aria-label="Seção da sessão">
           {views.map(([id, label]) => <button key={id} aria-pressed={view === id} onClick={() => setView(id)}>{label}</button>)}
         </div>

@@ -31,3 +31,4 @@ Atualize uma linha por ficha. Estados: TODO / DOING / BLOCKED / DONE / FAILED. E
 | WIN-01 | DONE | TDD | Codex gpt-6.1-terra medium (tmux worker) | caminhos Windows/UNC por componente e caixa; tabela de pastas Windows na aba Fontes; go test + npm 82/82 + build + e2e (TL) | — | — | 2 / 1 (WIN-01b: regressão POSIX na página) |
 | TXT-01 | DOING | Implementação direta | Codex gpt-6.1-terra low | frase do Comparar períodos com datas | — | — | — |
 | OPS-02 | DONE | Implementação direta | Codex gpt-6.1-terra low | painel enxerga workers e execuções do Codex | — | — | 1 / 0 |
+| UX-01 | DONE | Implementação direta | Codex gpt-6.1-terra (tmux worker) | botão único Analisar com IA (Claude/ChatGPT), pergunta genérica editável, cartão arrastável; botão de leitura renomeado "Ler pastas"; npm 83/83 + build + e2e (TL) | — | — | 3 / 2 (UX-01b ambiguidade de botões; UX-01c tipos dos testes) |

@@ -283,7 +283,7 @@ export function Sources({ analyze, remembered, onResult, onSaved, onStart, onSel
         )}
         <p>
           <button className="primary" disabled={busy || !!blocked} title={blocked || undefined} aria-describedby={blocked ? "motivo" : undefined} onClick={() => void run()}>
-            {busy ? "Analisando…" : "Analisar"}
+            {busy ? "Analisando…" : "Ler pastas"}
           </button>{" "}
           {busy && <button onClick={() => abort.current?.abort()}>Cancelar</button>}
         </p>

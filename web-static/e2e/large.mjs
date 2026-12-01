@@ -102,13 +102,13 @@ try {
     try {
       let mark = Date.now();
       await page.getByTestId("folder").setInputFiles(claudeDir, { timeout: 600_000 });
-      await page.getByRole("button", { name: "Analisar" }).and(page.locator(":enabled")).waitFor({ timeout: 600_000 });
+      await page.getByRole("button", { name: "Ler pastas", exact: true }).and(page.locator(":enabled")).waitFor({ timeout: 600_000 });
       const selectMs = Date.now() - mark;
       roots = await page.locator("label.root code").allInnerTexts();
       const warned = (await page.getByTestId("large").count()) === 1;
       if (first) await page.getByRole("checkbox", { name: "Lembrar neste navegador" }).check();
       mark = Date.now();
-      await page.getByRole("button", { name: "Analisar" }).click();
+      await page.getByRole("button", { name: "Ler pastas", exact: true }).click();
       await page.getByText(/Análise concluída em|Falha na análise/).waitFor({ state: "attached", timeout: 1_800_000 });
       const analyzeMs = Date.now() - mark;
       const alerts = await page.getByRole("alert").count();
