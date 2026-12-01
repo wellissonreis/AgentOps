@@ -1,6 +1,7 @@
 // Two local days, or two ranges of them, side by side.
 import { addDays, agg, dayKey, input, parseDay, span, T, value, type Agg, type Data, type Filters, type Prices } from "./data";
 import { c, pct, shortDay } from "./format";
+import { read } from "./local";
 
 export interface Intervals {
   a1: string;
@@ -182,6 +183,12 @@ export interface Days {
   a: string;
   b: string;
 }
+
+/** The days the user chose, when they were chosen. */
+export const storedDays = (): Days | null => {
+  const v = read<Days | null>("cmpDays", null);
+  return v && validDay(v.a) && validDay(v.b) ? v : null;
+};
 
 /** Yesterday × today, or the last two days with data when today has none. */
 export function defaultDays(data: Data, now = new Date()): Days {

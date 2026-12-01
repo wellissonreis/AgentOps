@@ -70,6 +70,22 @@ func main() {
 		js.CopyBytesToGo(state, args[0])
 		return func() (any, error) { return js.Null(), s.load(state) }
 	})
+	// Reads the text of some sessions, sanitized; the session is not touched.
+	export("agentopsReadSession", 1, func(args []js.Value) func() (any, error) {
+		input := args[0].String()
+		return func() (any, error) {
+			var req ReadRequest
+			if err := json.Unmarshal([]byte(input), &req); err != nil {
+				return nil, errors.New("invalid request")
+			}
+			res, err := readSessions(context.Background(), req)
+			if err != nil {
+				return nil, err
+			}
+			b, err := json.Marshal(res)
+			return string(b), err
+		}
+	})
 	select {}
 }
 

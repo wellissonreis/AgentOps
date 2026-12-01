@@ -20,6 +20,10 @@ require(exec);
       fs.mkdirSync(path.dirname(file), { recursive: true });
       fs.writeFileSync(file, text);
     }
+    if (step.read) {
+      results.push(JSON.parse(await call(agentopsReadSession, JSON.stringify(step.read))));
+      continue;
+    }
     if (step.reload) {
       const state = await call(agentopsSaveState);
       if (!state) throw new Error('no state to save');

@@ -2,7 +2,7 @@ import { dayKey } from "./data";
 import { n } from "./format";
 import type { Result } from "./types";
 
-const counters: Record<string, string> = {
+export const counters: Record<string, string> = {
   Unauthorized: "fora das raízes marcadas",
   Corrupt: "linhas ilegíveis",
   Oversized: "linhas grandes demais",

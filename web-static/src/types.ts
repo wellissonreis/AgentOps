@@ -91,3 +91,47 @@ export interface Result {
   runs: { provider: Provider; account: string; summary: Summary }[];
   errors: string[];
 }
+
+/** API of agentopsReadSession (cmd/agentops-wasm/read.go): sanitized text, held in memory only. */
+export interface SessionRef {
+  provider: string;
+  account: string;
+  id: string;
+}
+
+export interface Limits {
+  /** Bytes of each message, and of all of them. */
+  message_bytes: number;
+  total_bytes: number;
+  /** Include tool calls; leave subagents out. */
+  tools: boolean;
+  main_only: boolean;
+}
+
+export interface ReadRequest extends Limits {
+  projects: Request["projects"];
+  sources: { provider: Provider; account: string; dir: string }[];
+  sessions: SessionRef[];
+}
+
+export interface Message {
+  ts?: string;
+  role: "user" | "assistant" | "tool";
+  tool?: string;
+  text: string;
+  /** Bytes truncated. */
+  cut?: number;
+  side?: boolean;
+}
+
+export interface Transcript extends SessionRef {
+  found: boolean;
+  messages: Message[];
+  /** Messages left out by the total limit. */
+  omitted?: number;
+}
+
+export interface ReadResponse {
+  sessions: Transcript[];
+  errors?: string[];
+}

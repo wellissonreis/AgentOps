@@ -30,6 +30,7 @@ type step struct {
 	Files   map[string]string `json:"files,omitempty"`
 	Reload  bool              `json:"reload,omitempty"`
 	Request Request           `json:"request"`
+	Read    *ReadRequest      `json:"read,omitempty"` // agentopsReadSession instead of a run
 }
 
 type dirs struct{ base, root, claude, codex string }

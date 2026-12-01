@@ -3,11 +3,14 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Analyze } from "./analyze";
 import { Compare } from "./Compare";
+import type { Reader } from "./conversation";
 import { Coverage, Errors } from "./Coverage";
+import { ExportDialog } from "./ExportDialog";
 import { agg, baseName, buildData, noFilters, periodRange, periods, type Period, type Prices } from "./data";
 import { n } from "./format";
 import { clearAll, read, write, type Ratings } from "./local";
 import { SessionDialog } from "./SessionDialog";
+import type { Source } from "./select";
 import { Sources } from "./Sources";
 import { load, wipe } from "./storage";
 import type { Result } from "./types";
@@ -36,7 +39,9 @@ interface Shown {
   restored: boolean;
 }
 
-export function App({ analyze }: { analyze: Analyze }) {
+const noReader: Reader = () => Promise.reject(new Error("leitura indisponível"));
+
+export function App({ analyze, reader = noReader }: { analyze: Analyze; reader?: Reader }) {
   const [shown, setShown] = useState<Shown | null>(null);
   const [remembered, setRemembered] = useState(false);
   const [hash, setHash] = useState(() => location.hash);
@@ -44,6 +49,9 @@ export function App({ analyze }: { analyze: Analyze }) {
   const [ratings, setRatings] = useState<Ratings>(() => read("ratings", {}));
   const [prices, setPrices] = useState<Prices>(() => read("prices", {}));
   const [open, setOpen] = useState<string | null>(null);
+  const [exporting, setExporting] = useState(false);
+  /** The selected files, in memory only: gone on reload. */
+  const [sources, setSources] = useState<Source[]>([]);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   /** Remounts the sources, which drops the selection and aborts an analysis. */
@@ -65,6 +73,7 @@ export function App({ analyze }: { analyze: Analyze }) {
     const changed = () => {
       setHash(location.hash);
       setOpen(null);
+      setExporting(false);
       document.documentElement.scrollTop = 0;
     };
     addEventListener("hashchange", changed);
@@ -83,6 +92,7 @@ export function App({ analyze }: { analyze: Analyze }) {
     setShown(next);
     setFilters((f) => (has ? f : emptyFilters));
     setOpen(null);
+    setExporting(false);
   }
 
   useEffect(() => {
@@ -122,6 +132,8 @@ export function App({ analyze }: { analyze: Analyze }) {
     setRatings({});
     setPrices({});
     setOpen(null);
+    setExporting(false);
+    setSources([]);
     setError("");
     setNotice("");
     clearAll();
@@ -181,6 +193,8 @@ export function App({ analyze }: { analyze: Analyze }) {
       }
     : null;
   const session = open && data ? data.sessions.find((s) => s.key === open) : undefined;
+  const live = { sources, roots: shown?.result.roots ?? [] };
+  const exportButton = <button onClick={() => setExporting(true)}>Exportar para IA</button>;
 
   return (
     <div className="viz-root">
@@ -193,6 +207,7 @@ export function App({ analyze }: { analyze: Analyze }) {
             </a>
             <span className="tagline">tokens dos seus agentes de código</span>
             {all && <span className="pill">{n(data!.requests.length)} requisições · {n(data!.sessions.filter((s) => s.requests.length).length)} sessões</span>}
+            {all && exportButton}
           </div>
           <nav className="tabs" aria-label="Abas">
             {tabs.filter(([id]) => available || id === "fontes").map(([id, label]) => (
@@ -239,6 +254,7 @@ export function App({ analyze }: { analyze: Analyze }) {
         )}
         {shown && route !== "ajustes" && <Errors errors={shown.result.errors} />}
 
+        {view && (route === "visao" || route === "comparar") && <div className="actions">{exportButton}</div>}
         {view && route === "visao" && <Overview {...view} />}
         {view && route === "comparar" && <Compare {...view} />}
         {view && route === "consumo" && <Usage {...view} />}
@@ -251,6 +267,7 @@ export function App({ analyze }: { analyze: Analyze }) {
           <Sources
             key={generation}
             analyze={analyze}
+            onSelection={setSources}
             remembered={remembered}
             onStart={() => {
               analyzed.current = true;
@@ -266,7 +283,8 @@ export function App({ analyze }: { analyze: Analyze }) {
           )}
         </div>
       </main>
-      {view && session && <SessionDialog {...view} session={session} close={() => setOpen(null)} />}
+      {view && session && <SessionDialog {...view} session={session} selection={live} reader={reader} close={() => setOpen(null)} />}
+      {view && exporting && <ExportDialog {...view} result={shown!.result} period={filters.period} selection={live} reader={reader} close={() => setExporting(false)} />}
     </div>
   );
 }

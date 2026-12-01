@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Bars, Swatch } from "./charts";
 import {
   aligned, breakdown, change, dayDetail, dayHeadline, dayNames, dayPeriods, dayRows, defaultDays, headline, indicators, missing,
-  ordered, preset, presets, referenceDay, summary, swap, validDay,
+  ordered, preset, presets, referenceDay, storedDays, summary, swap, validDay,
   type Change, type DayPeriod, type Days, type Intervals, type Summary,
 } from "./compare";
 import { addDays, agg, type Agg } from "./data";
@@ -13,10 +13,6 @@ import type { ViewProps } from "./views";
 const stored = (): Intervals | null => {
   const v = read<Intervals | null>("cmp", null);
   return v && [v.a1, v.a2, v.b1, v.b2].every(validDay) ? v : null;
-};
-const storedDays = (): Days | null => {
-  const v = read<Days | null>("cmpDays", null);
-  return v && validDay(v.a) && validDay(v.b) ? v : null;
 };
 const modes = [["dia", "Dia × Dia"], ["periodos", "Comparar períodos"]] as const;
 type Mode = (typeof modes)[number][0];

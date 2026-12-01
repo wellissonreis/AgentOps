@@ -134,6 +134,15 @@ legend { font-size: 13px; padding: 0 4px; }
 .cards { display: grid; gap: 12px; }
 .card { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 14px; align-items: center; }
 @media (max-width: 640px) { .card { grid-template-columns: auto minmax(0, 1fr); } .card .right { grid-column: 1 / -1; } table { font-size: 13px; } }
+.actions { display: flex; justify-content: flex-end; }
+header button { background: transparent; border-color: #39424a; color: #fff; min-height: 32px; padding: 3px 12px; font-size: 13.5px; }
+.pill + button { margin-left: 0; }
+.preview, .messages pre { white-space: pre-wrap; overflow-wrap: anywhere; font: 13px/1.5 ui-monospace, Menlo, Consolas, monospace; margin: 0; }
+.preview { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px; max-height: 55vh; overflow: auto; }
+.messages { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.messages li { border-left: 3px solid var(--line); padding-left: 10px; }
+.messages li.user { border-color: var(--red); }
+.messages li.assistant { border-color: var(--b); }
 .field { display: grid; gap: 3px; margin-top: 8px; font-size: 13px; color: var(--mute); }
 
 .overlay { position: fixed; inset: 0; background: #0009; z-index: 40; overflow: auto; padding: 4vh 12px; }

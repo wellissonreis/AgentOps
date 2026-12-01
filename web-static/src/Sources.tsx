@@ -48,10 +48,12 @@ interface Props {
   /** savedAt is null when the result could not be stored. */
   onSaved(savedAt: string | null, error?: string): void;
   onStart(): void;
+  /** The files held in memory, for reading a session again. */
+  onSelection(sources: Source[]): void;
 }
 
 /** Folders, projects and the analysis. Stays mounted while other tabs show. */
-export function Sources({ analyze, remembered, onResult, onSaved, onStart }: Props) {
+export function Sources({ analyze, remembered, onResult, onSaved, onStart, onSelection }: Props) {
   const [sources, setSources] = useState<Source[]>([]);
   const [roots, setRoots] = useState<string[]>([]);
   const [unsupported, setUnsupported] = useState<string[]>([]);
@@ -79,6 +81,7 @@ export function Sources({ analyze, remembered, onResult, onSaved, onStart }: Pro
   function update(next: Source[]) {
     sourcesRef.current = next;
     setSources(next);
+    onSelection(next);
     setFinished(null);
   }
 

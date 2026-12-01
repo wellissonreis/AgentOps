@@ -303,3 +303,102 @@ describe("analysis", () => {
     expect((await screen.findByRole("alert")).textContent).toContain("boom");
   });
 });
+
+describe("export and conversation", () => {
+  const SECRET = "TEXTO-DE-CONVERSA";
+  const reader = () =>
+    vi.fn().mockImplementation(async (_selection, refs: { provider: string; account: string; id: string }[]) => ({
+      sessions: refs.map((r) => ({ ...r, found: true, omitted: 2, messages: [{ role: "user", text: `${SECRET} pergunta`, cut: 9 }, { role: "tool", tool: "Bash", text: `${SECRET} ls` }] })),
+    }));
+  const preview = () => screen.getByLabelText("Prévia do Markdown").textContent!;
+  const stored = async () => JSON.stringify([await load(), Array.from((await loadState()) ?? []), { ...localStorage }, { ...sessionStorage }]);
+
+  async function opened(read: ReturnType<typeof reader>) {
+    render(<App analyze={ok(result, new Uint8Array([1]))} reader={read} />);
+    pick(".claude/projects/-r-app/abcdefgh-1.jsonl");
+    await screen.findByRole("checkbox", { name: "/r/app" });
+    fireEvent.click(screen.getByRole("checkbox", { name: "Lembrar neste navegador" }));
+    fireEvent.click(analyzeButton());
+    await screen.findByRole("table", { name: "Indicadores" });
+  }
+
+  it("previews, copies and downloads; excerpts only when asked, and never stored", async () => {
+    const read = reader();
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    await opened(read);
+    await go("#visao");
+    expect(screen.getAllByRole("button", { name: "Exportar para IA" })).toHaveLength(2); // header and tab
+    fireEvent.click(screen.getAllByRole("button", { name: "Exportar para IA" })[1]);
+    const dialog = screen.getByRole("dialog");
+    fireEvent.change(within(dialog).getByRole("combobox", { name: "Período do export" }), { target: { value: "all" } });
+    expect(preview()).toContain("| Input total | 1.500 |");
+    const box = within(dialog).getByRole("checkbox", { name: "Incluir trechos das conversas" }) as HTMLInputElement;
+    expect(box.checked).toBe(false);
+    expect(read).not.toHaveBeenCalled();
+    expect(preview()).not.toContain(SECRET);
+
+    fireEvent.click(box);
+    expect(dialog.textContent).toContain("revise antes de colar");
+    await waitFor(() => expect(preview()).toContain(`${SECRET} pergunta`));
+    const [selection, refs, limits] = read.mock.calls[0];
+    expect(selection.roots).toEqual(["/r/app"]);
+    expect(selection.sources).toHaveLength(1);
+    expect(refs).toEqual([{ provider: "claude", account: "claude", id: "abcdefgh-1" }]);
+    expect(limits).toEqual({ message_bytes: 500, total_bytes: 40 * 1024, tools: false, main_only: true });
+    fireEvent.change(within(dialog).getByRole("combobox", { name: "Por mensagem" }), { target: { value: "1000" } });
+    await waitFor(() => expect(read).toHaveBeenCalledTimes(2));
+    expect(read.mock.calls[1][2].message_bytes).toBe(1000);
+    await waitFor(() => expect(preview()).toContain(`${SECRET} pergunta`));
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Copiar" }));
+    await within(dialog).findByText("Copiado.");
+    expect(writeText).toHaveBeenCalledWith(preview());
+    expect(within(dialog).getByRole("button", { name: "Baixar .md" })).toBeTruthy();
+    expect(await stored()).not.toContain(SECRET);
+
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    // Closed: reopening starts without excerpts.
+    fireEvent.click(screen.getAllByRole("button", { name: "Exportar para IA" })[0]);
+    expect(preview()).not.toContain(SECRET);
+  });
+
+  it("shows the conversation of a session on demand and keeps nothing", async () => {
+    const read = reader();
+    await opened(read);
+    await go("#sessoes");
+    fireEvent.change(screen.getByRole("combobox", { name: "Período" }), { target: { value: "all" } });
+    fireEvent.click(row("Sessões", "claude/claude/abcdefgh-1"));
+    const dialog = screen.getByRole("dialog");
+    expect(read).not.toHaveBeenCalled();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Conversa" }));
+    await within(dialog).findByText(`${SECRET} pergunta`);
+    expect(dialog.textContent).toContain("Bash");
+    expect(dialog.textContent).toContain("truncado: 9 bytes omitidos");
+    expect(dialog.textContent).toContain("2 mensagens omitidas");
+    expect(read.mock.calls[0][2]).toMatchObject({ tools: true, main_only: false });
+    expect(await stored()).not.toContain(SECRET);
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(document.body.textContent).not.toContain(SECRET);
+  });
+
+  it("asks to select the folder again after a reload", async () => {
+    await save(result, new Uint8Array([1]));
+    const read = reader();
+    render(<App analyze={vi.fn()} reader={read} />);
+    await screen.findByRole("table", { name: "Indicadores" });
+    await go("#sessoes");
+    fireEvent.change(screen.getByRole("combobox", { name: "Período" }), { target: { value: "all" } });
+    fireEvent.click(row("Sessões", "claude/claude/abcdefgh-1"));
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Conversa" }));
+    expect(screen.getByRole("dialog").textContent).toContain("Selecione a pasta de novo em Fontes");
+    fireEvent.keyDown(window, { key: "Escape" });
+    fireEvent.click(screen.getByRole("button", { name: "Exportar para IA" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "Incluir trechos das conversas" }));
+    fireEvent.change(screen.getByRole("combobox", { name: "Período do export" }), { target: { value: "all" } });
+    expect(screen.getByRole("dialog").textContent).toContain("Selecione a pasta de novo em Fontes");
+    expect(preview()).toContain("Trechos não incluídos");
+    expect(read).not.toHaveBeenCalled();
+  });
+});

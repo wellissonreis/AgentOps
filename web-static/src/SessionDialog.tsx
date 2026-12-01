@@ -1,7 +1,10 @@
-import { useEffect, useRef } from "react";
+import { useState } from "react";
 import { Bar, Line } from "./charts";
+import { Conversation } from "./Conversation";
+import type { Reader, Selection } from "./conversation";
 import { agg, input, kinds, T, type SessionInfo } from "./data";
 import { c, n, pct, time, usd, Value } from "./format";
+import { useModal } from "./modal";
 import { Flags, SessionName, Stars, Strip, type ViewProps } from "./views";
 
 const tags = ["Resolveu de primeira", "Precisou de retrabalho", "Perdeu o rumo", "Exploração"];
@@ -9,18 +12,13 @@ const tags = ["Resolveu de primeira", "Precisou de retrabalho", "Perdeu o rumo",
 const duration = (ms: number) => (ms < 36e5 ? `${Math.round(ms / 6e4)} min` : `${(ms / 36e5).toLocaleString("pt-BR", { maximumFractionDigits: 1 })} h`);
 
 /** The whole session, whatever the period and filters. */
-export function SessionDialog({ data, session, prices, ratings, rate, close, projectLabel }: ViewProps & { session: SessionInfo; close(): void }) {
-  const button = useRef<HTMLButtonElement>(null);
-  useEffect(() => {
-    button.current?.focus();
-    const escape = (e: KeyboardEvent) => e.key === "Escape" && close();
-    addEventListener("keydown", escape);
-    document.body.classList.add("modal-open");
-    return () => {
-      removeEventListener("keydown", escape);
-      document.body.classList.remove("modal-open");
-    };
-  }, []);
+const views = [["resumo", "Resumo"], ["conversa", "Conversa"]] as const;
+
+type Props = ViewProps & { session: SessionInfo; selection: Selection; reader: Reader; close(): void };
+
+export function SessionDialog({ data, session, prices, ratings, rate, close, projectLabel, selection, reader }: Props) {
+  const button = useModal(close);
+  const [view, setView] = useState<(typeof views)[number][0]>("resumo");
   const index = data.sessions.indexOf(session);
   const whole = agg({ ...data, requests: session.requests, events: data.events.filter((e) => e.session === index) }, null, null, undefined, prices);
   const s = whole.sessions[0];
@@ -39,76 +37,85 @@ export function SessionDialog({ data, session, prices, ratings, rate, close, pro
           </div>
           <button ref={button} onClick={close}>Fechar</button>
         </div>
-        {s && (
-          <div className="strips">
-            <Strip k="Nota" v={`${session.score.value}/100`} />
-            <Strip k="Input total" v={<Value sum={s.sum} column={T.total} compact />} s={`${pct(session.score.cacheShare)} do cache`} />
-            <Strip k="Output" v={<Value sum={s.sum} column={T.output} compact />} s={s.sum.v[T.reasoning] !== null && `${c(s.sum.v[T.reasoning])} de raciocínio`} />
-            <Strip k="Prompts" v={n(whole.prompts)} s={`${c(session.score.perPrompt)} por prompt`} />
-            <Strip k="Compactações" v={n(whole.compactions)} />
-            {s.first !== null && <Strip k="Duração" v={duration(s.last! - s.first)} s={`${time(s.first)} a ${time(s.last!)}`} />}
-            {s.cost.usd !== null && <Strip k="Custo estimado" v={usd(s.cost.usd) + (s.cost.partial ? "*" : "")} />}
-          </div>
-        )}
-        <h3>Alertas</h3>
-        <Flags s={session} />
-        <div className="panel">
-          <h3>Contexto por requisição</h3>
-          <p className="muted small">Input total de cada chamada do agente principal. Quedas bruscas costumam ser compactações.</p>
-          <Line
-            points={session.requests
-              .filter((r) => !r.side && r.v[T.total] !== null)
-              .map((r, i) => ({
-                v: r.v[T.total]!,
-                tip: (
-                  <>
-                    <b>Requisição {i + 1}</b>
-                    {r.ts !== null && <div>{time(r.ts)}</div>}
-                    <div>Contexto: {n(r.v[T.total])}</div>
-                    <div>Output: {n(r.v[T.output])}</div>
-                    <div>{r.model}</div>
-                  </>
-                ),
-              }))}
-          />
+        <div className="seg" role="group" aria-label="Seção da sessão">
+          {views.map(([id, label]) => <button key={id} aria-pressed={view === id} onClick={() => setView(id)}>{label}</button>)}
         </div>
-        <div className="grid two">
-          <div className="panel">
-            <h3>Ferramentas ({n(whole.toolCalls)} chamadas, {n(whole.toolErrors)} erros)</h3>
-            {list.length ? (
-              <table>
-                <tbody>
-                  {list.slice(0, 12).map(([name, count]) => (
-                    <tr key={name}><td className="small">{name}</td><td className="plot"><Bar share={count / list[0][1]} /></td><td className="num">{n(count)}</td></tr>
-                  ))}
-                </tbody>
-              </table>
-            ) : (
-              <p className="muted">Nenhuma registrada.</p>
+        {view === "conversa" ? (
+          <Conversation session={{ provider: session.provider, account: session.account, id: session.id }} selection={selection} reader={reader} />
+        ) : (
+          <>
+            {s && (
+              <div className="strips">
+                <Strip k="Nota" v={`${session.score.value}/100`} />
+                <Strip k="Input total" v={<Value sum={s.sum} column={T.total} compact />} s={`${pct(session.score.cacheShare)} do cache`} />
+                <Strip k="Output" v={<Value sum={s.sum} column={T.output} compact />} s={s.sum.v[T.reasoning] !== null && `${c(s.sum.v[T.reasoning])} de raciocínio`} />
+                <Strip k="Prompts" v={n(whole.prompts)} s={`${c(session.score.perPrompt)} por prompt`} />
+                <Strip k="Compactações" v={n(whole.compactions)} />
+                {s.first !== null && <Strip k="Duração" v={duration(s.last! - s.first)} s={`${time(s.first)} a ${time(s.last!)}`} />}
+                {s.cost.usd !== null && <Strip k="Custo estimado" v={usd(s.cost.usd) + (s.cost.partial ? "*" : "")} />}
+              </div>
             )}
-          </div>
-          <div className="panel">
-            <h3>Sua avaliação</h3>
-            <Stars session={session.key} rating={rating} rate={rate} />
-            <label className="field">
-              Etiqueta
-              <select value={rating.tag ?? ""} onChange={(e) => rate(session.key, { tag: e.target.value })}>
-                <option value="">—</option>
-                {tags.map((t) => <option key={t}>{t}</option>)}
-              </select>
-            </label>
-            <label className="field">
-              Nota pessoal
-              <input type="text" maxLength={300} value={rating.note ?? ""} placeholder="o que deu certo ou errado" onChange={(e) => rate(session.key, { note: e.target.value })} />
-            </label>
-            <p className="small muted">
-              Modelos: {s ? [...s.models].map(([m, v]) => `${m} ${pct(total ? v / total : null)}`).join(", ") : "—"}
-              {session.branch && ` · branch ${session.branch}`}
-              {session.version && ` · v${session.version}`}
-              {session.quota && ` · cota ${n(session.quota.used_percent)}% da janela de ${n(session.quota.window_minutes / 60)} h`}
-            </p>
-          </div>
-        </div>
+            <h3>Alertas</h3>
+            <Flags s={session} />
+            <div className="panel">
+              <h3>Contexto por requisição</h3>
+              <p className="muted small">Input total de cada chamada do agente principal. Quedas bruscas costumam ser compactações.</p>
+              <Line
+                points={session.requests
+                  .filter((r) => !r.side && r.v[T.total] !== null)
+                  .map((r, i) => ({
+                    v: r.v[T.total]!,
+                    tip: (
+                      <>
+                        <b>Requisição {i + 1}</b>
+                        {r.ts !== null && <div>{time(r.ts)}</div>}
+                        <div>Contexto: {n(r.v[T.total])}</div>
+                        <div>Output: {n(r.v[T.output])}</div>
+                        <div>{r.model}</div>
+                      </>
+                    ),
+                  }))}
+              />
+            </div>
+            <div className="grid two">
+              <div className="panel">
+                <h3>Ferramentas ({n(whole.toolCalls)} chamadas, {n(whole.toolErrors)} erros)</h3>
+                {list.length ? (
+                  <table>
+                    <tbody>
+                      {list.slice(0, 12).map(([name, count]) => (
+                        <tr key={name}><td className="small">{name}</td><td className="plot"><Bar share={count / list[0][1]} /></td><td className="num">{n(count)}</td></tr>
+                      ))}
+                    </tbody>
+                  </table>
+                ) : (
+                  <p className="muted">Nenhuma registrada.</p>
+                )}
+              </div>
+              <div className="panel">
+                <h3>Sua avaliação</h3>
+                <Stars session={session.key} rating={rating} rate={rate} />
+                <label className="field">
+                  Etiqueta
+                  <select value={rating.tag ?? ""} onChange={(e) => rate(session.key, { tag: e.target.value })}>
+                    <option value="">—</option>
+                    {tags.map((t) => <option key={t}>{t}</option>)}
+                  </select>
+                </label>
+                <label className="field">
+                  Nota pessoal
+                  <input type="text" maxLength={300} value={rating.note ?? ""} placeholder="o que deu certo ou errado" onChange={(e) => rate(session.key, { note: e.target.value })} />
+                </label>
+                <p className="small muted">
+                  Modelos: {s ? [...s.models].map(([m, v]) => `${m} ${pct(total ? v / total : null)}`).join(", ") : "—"}
+                  {session.branch && ` · branch ${session.branch}`}
+                  {session.version && ` · v${session.version}`}
+                  {session.quota && ` · cota ${n(session.quota.used_percent)}% da janela de ${n(session.quota.window_minutes / 60)} h`}
+                </p>
+              </div>
+            </div>
+          </>
+        )}
       </div>
     </div>
   );
