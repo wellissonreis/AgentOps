@@ -29,5 +29,5 @@ Atualize uma linha por ficha. Estados: TODO / DOING / BLOCKED / DONE / FAILED. E
 | AO-19 | DONE | Implementação direta | Codex gpt-6.1-terra (tmux worker) | Abrir no Claude/ChatGPT com frase do usuário; npm 80/80 + build + e2e (TL; sandbox do Codex bloqueia testes); popups verificados, 0 req externas | — | in 534k/out 4k (Codex) | 3 / 1 (1ª: Codex tentou orquestrar; e2e corrigido em AO-19b) |
 | DEPLOY-01 | DONE | Implementação direta | Codex gpt-6.1-terra (tmux worker) | workflow Azure SWA com Go+Node, staticwebapp.config.json (CSP, no-store, wasm); npm ci + build local ok (TL) | — | — | 1 / 0 |
 | WIN-01 | DONE | TDD | Codex gpt-6.1-terra medium (tmux worker) | caminhos Windows/UNC por componente e caixa; tabela de pastas Windows na aba Fontes; go test + npm 82/82 + build + e2e (TL) | — | — | 2 / 1 (WIN-01b: regressão POSIX na página) |
-| TXT-01 | TODO | Implementação direta | Codex gpt-6.1-terra low | frase do Comparar períodos com datas | — | — | — |
+| TXT-01 | DOING | Implementação direta | Codex gpt-6.1-terra low | frase do Comparar períodos com datas | — | — | — |
 | OPS-02 | DONE | Implementação direta | Codex gpt-6.1-terra low | painel enxerga workers e execuções do Codex | — | — | 1 / 0 |

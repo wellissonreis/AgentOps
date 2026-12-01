@@ -329,12 +329,12 @@ try {
   const mdA = manual(daysA, "input_total") / 2, mdB = manual(daysB, "input_total");
   const change = (Math.abs(mdB - mdA) / mdA * 100).toLocaleString("pt-BR", { maximumFractionDigits: 1 });
   const title = await page.getByRole("heading", { level: 1 }).innerText();
-  assert.equal(title, `B gastou ${change}% ${mdB > mdA ? "mais" : "menos"} input por dia que A`);
+  assert.equal(title, `No dia 20/11 você gastou ${change}% ${mdB > mdA ? "a mais" : "a menos"} de input por dia que de 01/01 a 02/01.`);
   await page.getByTestId("sizes").waitFor();
-  const bars = page.locator('svg[aria-label="Input por dia, A e B"] rect.hit');
+  const bars = page.locator('svg[aria-label="Input por dia, 01/01–02/01 e 20/11"] rect.hit');
   assert.equal(await bars.count(), 2);
   await bars.first().hover();
-  assert.match(await page.getByRole("tooltip").innerText(), /A 1 jan[^\n]*\nB 20 nov/);
+  assert.match(await page.getByRole("tooltip").innerText(), /01\/01–02\/01 · 1 jan[^\n]*\n20\/11 · 20 nov/);
   await shot("4-comparar");
   await page.getByRole("button", { name: "Trocar A e B" }).click();
   assert.equal(await attr(indicator("total", "a")), manual(daysB, "input_total"));

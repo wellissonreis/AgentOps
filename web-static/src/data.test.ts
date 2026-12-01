@@ -156,12 +156,13 @@ describe("comparison", () => {
   });
 
   it("concludes from the daily average", () => {
-    expect(headline(A, B)).toBe("B gastou 185,7% mais input por dia que A");
-    expect(headline(B, A)).toBe("B gastou 65% menos input por dia que A");
-    expect(headline(A, A)).toBe("B gastou o mesmo input por dia que A");
+    expect(headline(A, B, c)).toBe("No dia 03/03 você gastou 185,7% a mais de input por dia que de 01/03 a 02/03.");
+    const reversed = swap(c);
+    expect(headline(B, A, reversed)).toBe("De 01/03 a 02/03 você gastou 65% a menos de input por dia que no dia 03/03.");
+    expect(headline(A, A, c)).toBe("No dia 03/03 você gastou o mesmo input por dia que de 01/03 a 02/03.");
     const none = summary(agg(data, "2020-01-01", "2020-01-01"), "2020-01-01", "2020-01-01");
-    expect(headline(none, B)).toBe("O intervalo A não tem tokens");
-    expect(headline(none, none)).toBe("Sem tokens nos dois intervalos");
+    expect(headline(none, B, c)).toBe("De 01/03 a 02/03 não houve tokens.");
+    expect(headline(none, none, c)).toBe("Sem tokens nos dois intervalos");
   });
 
   it("colors worse and better, keeps counts neutral and says what is new", () => {

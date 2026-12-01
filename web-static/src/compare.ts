@@ -144,13 +144,20 @@ export function change(a: number | null, b: number | null, worse: 1 | -1 | 0, po
 }
 
 /** The conclusion, from the change of the daily average of input. */
-export function headline(a: Summary, b: Summary) {
+export const intervalLabel = (from: string, to: string) => from === to ? shortDay(from) : `${shortDay(from)}–${shortDay(to)}`;
+
+export function headline(a: Summary, b: Summary, i: Intervals) {
+  const period = (from: string, to: string, first: boolean) => from === to
+    ? `${first ? "No dia" : "no dia"} ${shortDay(from)}`
+    : `${first ? "De" : "de"} ${shortDay(from)} a ${shortDay(to)}`;
+  const first = period(i.b1, i.b2, true);
+  const previous = period(i.a1, i.a2, false);
   if (a.daily === null || b.daily === null) return "Input total não informado em um dos intervalos";
   if (!a.daily && !b.daily) return "Sem tokens nos dois intervalos";
-  if (!a.daily) return "O intervalo A não tem tokens";
+  if (!a.daily) return `${period(i.a1, i.a2, true)} não houve tokens.`;
   const diff = ((b.daily - a.daily) / a.daily) * 100;
-  if (Math.abs(diff) < 0.05) return "B gastou o mesmo input por dia que A";
-  return `B gastou ${decimal(Math.abs(diff))}% ${diff > 0 ? "mais" : "menos"} input por dia que A`;
+  if (Math.abs(diff) < 0.05) return `${first} você gastou o mesmo input por dia que ${previous}.`;
+  return `${first} você gastou ${decimal(Math.abs(diff))}% ${diff > 0 ? "a mais" : "a menos"} de input por dia que ${previous}.`;
 }
 
 /** Input total of A and B by model or project; the largest first. */

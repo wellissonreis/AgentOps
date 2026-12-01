@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Bars, Swatch } from "./charts";
 import {
   aligned, breakdown, change, dayDetail, dayHeadline, dayNames, dayPeriods, dayRows, defaultDays, headline, indicators, missing,
-  ordered, preset, presets, referenceDay, storedDays, storedIntervals, summary, swap, validDay,
+  intervalLabel, ordered, preset, presets, referenceDay, storedDays, storedIntervals, summary, swap, validDay,
   type Change, type DayPeriod, type Days, type Intervals, type Summary,
 } from "./compare";
 import { addDays, agg, type Agg } from "./data";
@@ -199,12 +199,13 @@ function ByPeriod({ data, filters, prices, projectLabel }: ViewProps) {
   const { a, b, days } = aligned(data, i, filters, prices);
   const A = summary(a, i.a1, i.a2);
   const B = summary(b, i.b1, i.b2);
+  const labels: [string, string] = [intervalLabel(i.a1, i.a2), intervalLabel(i.b1, i.b2)];
   const daily = change(A.daily, B.daily, 1);
   const plural = (count: number) => `${n(count)} ${count === 1 ? "dia" : "dias"}`;
   const tables = [["models", "Por modelo", "Modelo"], ["projects", "Por projeto", "Projeto"]] as const;
   return (
     <>
-      <h1>{headline(A, B)}</h1>
+      <h1>{headline(A, B, i)}</h1>
       <p className="muted">
         A: {range(i.a1, i.a2)} ({plural(A.days)}) · B: {range(i.b1, i.b2)} ({plural(B.days)}). Os filtros de projeto, modelo e conta valem aqui.
       </p>
@@ -230,21 +231,21 @@ function ByPeriod({ data, filters, prices, projectLabel }: ViewProps) {
         <div className="read">
           <div className="lbl">Média diária de input</div>
           <div className="pair">
-            <div data-total="daily_a"><div className="lbl"><Swatch tone="s-a" /> A</div><div className="big" data-value={A.daily ?? undefined}>{c(A.daily)}</div></div>
-            <div data-total="daily_b"><div className="lbl"><Swatch tone="s-b" /> B</div><div className="big" data-value={B.daily ?? undefined}>{c(B.daily)}</div></div>
+            <div data-total="daily_a"><div className="lbl"><Swatch tone="s-a" /> {labels[0]}</div><div className="big" data-value={A.daily ?? undefined}>{c(A.daily)}</div></div>
+            <div data-total="daily_b"><div className="lbl"><Swatch tone="s-b" /> {labels[1]}</div><div className="big" data-value={B.daily ?? undefined}>{c(B.daily)}</div></div>
           </div>
           <div className="lbl">
-            {!A.daily || daily.text === "—" ? "Sem base de comparação em A" : <>Variação: <b className={daily.tone}>{daily.text}</b></>}
+            {!A.daily || daily.text === "—" ? `Sem base de comparação em ${labels[0]}` : <>Variação: <b className={daily.tone}>{daily.text}</b></>}
           </div>
         </div>
         <div className="panel">
-          <div className="head"><h2>Dia a dia, alinhado</h2><span className="legend"><span><Swatch tone="s-a" /> A</span><span><Swatch tone="s-b" /> B</span></span></div>
-          <p className="muted small">Dia 1 de A ao lado do dia 1 de B.</p>
+          <div className="head"><h2>Dia a dia, alinhado</h2><span className="legend"><span><Swatch tone="s-a" /> {labels[0]}</span><span><Swatch tone="s-b" /> {labels[1]}</span></span></div>
+          <p className="muted small">Dia 1 de {labels[0]} ao lado do dia 1 de {labels[1]}.</p>
           <Bars
-            label="Input por dia, A e B"
+            label={`Input por dia, ${labels[0]} e ${labels[1]}`}
             height={220}
             grouped
-            series={[{ name: "A", tone: "s-a" }, { name: "B", tone: "s-b" }]}
+            series={[{ name: labels[0], tone: "s-a" }, { name: labels[1], tone: "s-b" }]}
             rows={days.map((d, k) => ({
               label: `D${k + 1}`,
               title: `Dia ${k + 1}`,
@@ -252,15 +253,15 @@ function ByPeriod({ data, filters, prices, projectLabel }: ViewProps) {
               tip: (
                 <>
                   <b>Dia {k + 1}</b>
-                  <div>A {d.dayA ? dayLabel(d.dayA) : "—"}: {d.dayA ? n(d.a) : "—"}</div>
-                  <div>B {d.dayB ? dayLabel(d.dayB) : "—"}: {d.dayB ? n(d.b) : "—"}</div>
+                  <div>{labels[0]} · {d.dayA ? dayLabel(d.dayA) : "—"}: {d.dayA ? n(d.a) : "—"}</div>
+                  <div>{labels[1]} · {d.dayB ? dayLabel(d.dayB) : "—"}: {d.dayB ? n(d.b) : "—"}</div>
                 </>
               ),
             }))}
           />
         </div>
       </div>
-      <Indicators A={A} B={B} a={a} b={b} columns={["A", "B"]} />
+      <Indicators A={A} B={B} a={a} b={b} columns={labels} />
       <div className="grid two">
         {tables.map(([by, title, heading]) => {
           const rows = breakdown(a, b, by);
@@ -270,7 +271,7 @@ function ByPeriod({ data, filters, prices, projectLabel }: ViewProps) {
               <p className="muted small">Input total.</p>
               <div className="scroll">
                 <table aria-label={title}>
-                  <thead><tr><th>{heading}</th><th className="num">A</th><th className="num">B</th><th className="num">Variação</th></tr></thead>
+                  <thead><tr><th>{heading}</th><th className="num">{labels[0]}</th><th className="num">{labels[1]}</th><th className="num">Variação</th></tr></thead>
                   <tbody>
                     {rows.map((r) => (
                       <tr key={r.key} data-row={r.key}>
