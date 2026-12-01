@@ -1,0 +1,287 @@
+import "fake-indexeddb/auto";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { App } from "./App";
+import { load, loadState, save, wipe } from "./storage";
+import type { Progress } from "./progress";
+import type { Group, Result } from "./types";
+
+beforeEach(async () => {
+  // The previous page may still be reading the database.
+  await wipe().catch(() => new Promise((ok) => setTimeout(ok, 20)));
+  localStorage.clear();
+  history.replaceState(null, "", "#");
+});
+afterEach(cleanup);
+
+// SYNTHETIC result: the numbers are invented for the component only.
+const group = (key?: string): Group => ({
+  key, events: 3, sessions: 1,
+  tokens: { samples: 2, input_total: 1500, input_uncached: 100, cache_read: 1400, cache_write: null, output_total: 20, reasoning_output: 5, missing: { cache_write: 2, reasoning_output: 1 } },
+});
+const at = (day: number, hour = 12) => new Date(2026, 0, day, hour).getTime();
+const result: Result = {
+  errors: [],
+  roots: ["/r/app"],
+  detail: {
+    models: ["m1"],
+    tools: ["Bash"],
+    sessions: [{ id: "abcdefgh-1", provider: "claude", account: "claude", dir: "/r/app", branch: "main", version: "2.1" }],
+    requests: [
+      [0, at(1), 0, 0, 1000, 100, 900, null, 10, 5],
+      [0, at(2), 0, 0, 500, 50, 450, null, 10, null],
+    ],
+    events: [[0, at(2), 0, -1], [0, at(2), 1, 0]],
+  },
+  runs: [{ provider: "claude", account: "claude", summary: { Files: 1, Corrupt: 2 } }],
+  report: {
+    totals: group(), by_day: [group("2026-01-01")], by_account: [group("claude/claude")], by_model: [group("unknown")],
+    by_session: [{ ...group(), session_id: "i", source_session_id: "abcdefgh-1", provider: "claude", account: "claude", models: [] }],
+    coverage: [{ provider: "claude", account: "claude", available: true, events: 3, sessions: 1, usage_samples: 2 }],
+    quality: { undated_included: 0, cumulative_samples_not_summed: 0, usage_events_without_sample: 0, counter_resets: 0, unattributed_total_tokens: 0 },
+  },
+};
+
+function pick(path: string) {
+  const f = new File([JSON.stringify({ cwd: "/r/app" }) + "\n"], path.split("/").at(-1)!);
+  Object.defineProperty(f, "webkitRelativePath", { value: path });
+  fireEvent.change(screen.getByTestId("folder"), { target: { files: [f] } });
+}
+
+const none: Result = { ...result, detail: { models: [], tools: [], sessions: [], requests: [], events: [] } };
+const tabs = () => within(screen.getByRole("navigation", { name: "Abas" })).getAllByRole("link").map((a) => a.textContent);
+const go = (hash: string) =>
+  act(async () => {
+    location.hash = hash;
+    dispatchEvent(new Event("hashchange"));
+  });
+const analyzeButton = () => screen.getByRole("button", { name: "Analisar" }) as HTMLButtonElement;
+const row = (table: string, key: string) => screen.getByRole("table", { name: table }).querySelector(`tr[data-row="${key}"]`)!;
+
+async function analyzed(analyze: Parameters<typeof App>[0]["analyze"]) {
+  render(<App analyze={analyze} />);
+  pick(".claude/projects/-r-app/s.jsonl");
+  await screen.findByRole("checkbox", { name: "/r/app" });
+  fireEvent.click(analyzeButton());
+}
+const ok = (r: Result = result, state: Uint8Array | null = null) => vi.fn().mockImplementation(async () => ({ result: r, state }));
+
+describe("without data", () => {
+  it("has only the sources tab, and no filters", async () => {
+    history.replaceState(null, "", "#comparar");
+    render(<App analyze={vi.fn()} />);
+    expect(tabs()).toEqual(["Fontes"]);
+    expect(location.hash).toBe("#fontes");
+    for (const hash of ["#visao", "#comparar", "#ajustes", "#qualquer"]) {
+      await go(hash);
+      expect(location.hash).toBe("#fontes");
+    }
+    expect(screen.queryByRole("group", { name: "Filtros" })).toBeNull();
+    expect(screen.getByText("Nenhuma pasta selecionada.")).toBeTruthy();
+    expect(screen.getByText(/wsl\.localhost/)).toBeTruthy();
+    expect(screen.getByText(/confiar no código/)).toBeTruthy();
+    expect(analyzeButton().disabled).toBe(true);
+    expect(analyzeButton().title).toBe("Selecione a pasta de logs no passo 1.");
+    expect(screen.queryByRole("textbox")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "+ Adicionar projeto manualmente" }));
+    expect(screen.getByRole("textbox")).toBeTruthy();
+  });
+
+  it("explains a folder without logs", async () => {
+    render(<App analyze={vi.fn()} />);
+    pick("x/auth.json");
+    expect((await screen.findByRole("alert")).textContent).toContain("Nenhum log encontrado");
+  });
+
+  it("stays on the sources, with an explanation, when an analysis finds no usage", async () => {
+    await analyzed(ok(none));
+    await screen.findByText(/Nenhum registro de uso/);
+    expect(tabs()).toEqual(["Fontes"]);
+    expect(location.hash).toBe("#fontes");
+    expect(screen.getByRole("list", { name: "Lacunas" }).textContent).toContain("2 linhas ilegíveis");
+  });
+});
+
+describe("with data", () => {
+  it("shows every tab and opens the comparison, with A and B summed by day", async () => {
+    const analyze = ok();
+    await analyzed(analyze);
+    await screen.findByRole("table", { name: "Indicadores" });
+    expect(location.hash).toBe("#comparar");
+    expect(tabs()).toEqual(["Visão geral", "Comparar A × B", "Consumo", "Sessões", "Avaliações", "Projetos", "Fontes", "Ajustes"]);
+    expect(analyze.mock.calls[0][1]).toEqual(["/r/app"]);
+    expect(analyze.mock.calls[0][2]).toEqual({ remember: false, state: undefined });
+
+    const filters = screen.getByRole("group", { name: "Filtros" });
+    expect(within(filters).queryByRole("combobox", { name: "Período" })).toBeNull();
+    expect(within(filters).getByRole("combobox", { name: "Projeto" })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Hoje × ontem" }));
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("B gastou 50% menos input por dia que A");
+    const cell = (key: string, col: string) => row("Indicadores", key).querySelector(`[data-col="${col}"]`)!;
+    expect(cell("total", "a").getAttribute("data-value")).toBe("1000");
+    expect(cell("total", "b").getAttribute("data-value")).toBe("500");
+    expect(cell("total", "d").className).toContain("better");
+    expect(cell("write", "a").textContent).toBe("—"); // never zero
+    expect(cell("sessions", "d").className).not.toMatch(/better|worse/);
+    expect(JSON.parse(localStorage.getItem("agentops.cmp")!)).toEqual({ a1: "2026-01-01", a2: "2026-01-01", b1: "2026-01-02", b2: "2026-01-02" });
+    fireEvent.click(screen.getByRole("button", { name: "Trocar A e B" }));
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("B gastou 100% mais input por dia que A");
+    fireEvent.change(screen.getByLabelText("Fim de B"), { target: { value: "2026-01-02" } });
+    expect(screen.getByTestId("sizes").textContent).toContain("tamanhos diferentes");
+    expect(row("Por projeto", "/r/app").textContent).toContain("app");
+  });
+
+  it("applies the filters to the other tabs and hides them on sources and settings", async () => {
+    await analyzed(ok());
+    await screen.findByRole("table", { name: "Indicadores" });
+    await go("#visao");
+    expect(screen.getByRole("combobox", { name: "Período" })).toBeTruthy();
+    expect(screen.getByText("Nenhum token no período e filtros escolhidos.")).toBeTruthy(); // fixtures are old
+    fireEvent.change(screen.getByRole("combobox", { name: "Período" }), { target: { value: "all" } });
+    expect(document.querySelector('[data-total="input_total"] [data-value]')!.getAttribute("data-value")).toBe("1500");
+    await go("#consumo");
+    expect(row("Por dia", "2026-01-02").querySelector('[data-field="cache_write"]')!.textContent).toBe("—");
+    await go("#projetos");
+    fireEvent.click(row("Projetos", "/r/app"));
+    await go("#sessoes");
+    expect((screen.getByRole("combobox", { name: "Projeto" }) as HTMLSelectElement).value).toBe("/r/app");
+    await go("#nada");
+    expect(screen.getByRole("link", { name: "Visão geral" }).getAttribute("aria-current")).toBe("page");
+    for (const hash of ["#fontes", "#ajustes"]) {
+      await go(hash);
+      expect(screen.queryByRole("group", { name: "Filtros" })).toBeNull();
+    }
+  });
+
+  it("opens a session, keeps its rating and estimates the cost from the prices", async () => {
+    await analyzed(ok());
+    await screen.findByRole("table", { name: "Indicadores" });
+    await go("#sessoes");
+    fireEvent.change(screen.getByRole("combobox", { name: "Período" }), { target: { value: "all" } });
+    fireEvent.click(row("Sessões", "claude/claude/abcdefgh-1"));
+    const dialog = screen.getByRole("dialog");
+    expect(dialog.textContent).toContain("Bash");
+    expect(dialog.textContent).toContain("branch main");
+    fireEvent.click(within(dialog).getByRole("button", { name: "4 estrelas" }));
+    fireEvent.change(within(dialog).getByRole("textbox", { name: "Nota pessoal" }), { target: { value: "boa" } });
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(JSON.parse(localStorage.getItem("agentops.ratings")!)["claude/claude/abcdefgh-1"]).toEqual({ v: 4, note: "boa" });
+    await go("#avaliacoes");
+    expect(screen.getByTestId("per-prompt").textContent).toMatch(/1,5\smil/);
+    await go("#ajustes");
+    fireEvent.change(screen.getByRole("spinbutton", { name: "Output de m1" }), { target: { value: "50000" } });
+    await go("#visao");
+    expect(screen.getByText("US$ 1,00")).toBeTruthy();
+  });
+
+  it("stores nothing without opt-in; with it, hands the state back, restores and erases", async () => {
+    const analyze = ok(result, new Uint8Array([1, 2, 3]));
+    await analyzed(analyze);
+    await screen.findByRole("table", { name: "Indicadores" });
+    expect(await load()).toBeUndefined();
+    expect(Object.keys(localStorage)).toEqual([]);
+
+    await go("#fontes");
+    fireEvent.click(screen.getByRole("checkbox", { name: "Lembrar neste navegador" }));
+    fireEvent.click(analyzeButton());
+    await screen.findByText(/Lembrado neste navegador/);
+    expect(location.hash).toBe("#fontes"); // only the first result moves
+    expect(Array.from((await loadState())!)).toEqual([1, 2, 3]);
+
+    analyze.mockResolvedValueOnce({ result, state: null }); // nothing changed: the stored state stays
+    fireEvent.click(analyzeButton());
+    await waitFor(() => expect(analyze).toHaveBeenCalledTimes(3));
+    await screen.findByText(/Lembrado neste navegador/);
+    expect(analyze.mock.calls[2][2].remember).toBe(true);
+    expect(Array.from(analyze.mock.calls[2][2].state)).toEqual([1, 2, 3]);
+
+    cleanup();
+    history.replaceState(null, "", "#fontes");
+    render(<App analyze={vi.fn()} />);
+    await screen.findByText(/Resultado salvo neste navegador em/);
+    expect(location.hash).toBe("#comparar");
+    expect(tabs()).toHaveLength(8);
+
+    localStorage.setItem("agentops.prices", "{}");
+    await go("#ajustes");
+    fireEvent.click(screen.getByRole("button", { name: "Apagar dados lembrados" }));
+    expect(tabs()).toEqual(["Fontes"]);
+    expect(location.hash).toBe("#fontes");
+    await screen.findByText("Dados locais apagados.");
+    expect(await loadState()).toBeUndefined();
+    expect(Object.keys(localStorage)).toEqual([]);
+    expect(screen.queryByRole("list", { name: "Cobertura" })).toBeNull();
+  });
+
+  it("asks for a new analysis when the stored result is from an older page, and lets it be erased", async () => {
+    await save({ errors: [] } as unknown as Result, null);
+    render(<App analyze={vi.fn()} />);
+    await screen.findByText(/versão anterior/);
+    expect(tabs()).toEqual(["Fontes"]);
+    fireEvent.click(screen.getByRole("button", { name: "Apagar dados lembrados" }));
+    await screen.findByText("Dados locais apagados.");
+    expect(await load()).toBeUndefined();
+  });
+});
+
+describe("analysis", () => {
+  it("shows stage, progress bar and elapsed time while analyzing, then 100%", async () => {
+    let finish!: () => void;
+    let report!: (p: Progress) => void;
+    const counts = { filesTotal: 4, bytesTotal: 8e6 };
+    const analyze = vi.fn().mockImplementation((_s, _r, _m, progress: (p: Progress) => void) => {
+      report = progress;
+      progress({ phase: "claude", account: "claude", filesDone: 0, bytesDone: 0, ...counts });
+      return new Promise((ok) => (finish = () => ok({ result, state: null })));
+    });
+    render(<App analyze={analyze} />);
+    pick(".claude/projects/-r-app/s.jsonl");
+    await screen.findByRole("checkbox", { name: "/r/app" });
+    vi.useFakeTimers();
+    try {
+      fireEvent.click(screen.getByRole("button", { name: "Analisar" }));
+      await act(() => vi.advanceTimersByTimeAsync(1000));
+      expect((screen.getByRole("button", { name: "Analisando…" }) as HTMLButtonElement).disabled).toBe(true);
+      expect(screen.getByText("Analisando os logs (Claude, conta claude)…")).toBeTruthy();
+      const bar = () => screen.getByRole("progressbar", { name: "Progresso da análise", hidden: true }) as HTMLProgressElement;
+      expect(bar().value).toBe(0);
+      expect(screen.getByText("1 s")).toBeTruthy();
+      expect(screen.queryByText(/levar minutos/)).toBeNull();
+      await act(() => vi.advanceTimersByTimeAsync(4000));
+      expect(screen.getByText("5 s")).toBeTruthy();
+      expect(screen.getByText(/levar minutos/)).toBeTruthy();
+      act(() => report({ phase: "claude", account: "claude", filesDone: 1, bytesDone: 2e6, ...counts }));
+      expect(bar().value).toBe(25);
+      expect(bar().parentElement!.textContent).toBe("25% · arquivo 2 de 4 · 2 de 8 MB · cerca de 15 s restantes");
+      await act(async () => finish());
+      expect(document.querySelector(".spinner")).toBeNull();
+      expect(screen.getByRole("button", { name: "Analisar", hidden: true })).toBeTruthy();
+      expect(bar().value).toBe(100);
+      expect(bar().parentElement!.textContent).toContain("arquivo 4 de 4 · 8 de 8 MB");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("warns before analyzing a very large selection", async () => {
+    render(<App analyze={vi.fn()} />);
+    const f = new File(['{"cwd":"/r/app"}\n'], "s.jsonl");
+    Object.defineProperty(f, "webkitRelativePath", { value: ".claude/projects/-r-app/s.jsonl" });
+    Object.defineProperty(f, "size", { value: 2.2e9 });
+    fireEvent.change(screen.getByTestId("folder"), { target: { files: [f] } });
+    expect((await screen.findByTestId("large")).textContent).toContain("2.200 MB");
+  });
+
+  it("needs a root and reports a failed analysis", async () => {
+    render(<App analyze={vi.fn().mockRejectedValue(new Error("boom"))} />);
+    pick(".claude/projects/-r-app/s.jsonl");
+    const box = await screen.findByRole("checkbox", { name: "/r/app" });
+    fireEvent.click(box);
+    expect((screen.getByRole("button", { name: "Analisar" }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(box);
+    fireEvent.click(screen.getByRole("button", { name: "Analisar" }));
+    expect((await screen.findByRole("alert")).textContent).toContain("boom");
+  });
+});

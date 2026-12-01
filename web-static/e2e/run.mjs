@@ -1,0 +1,408 @@
+// Headless Chromium over the built page (npm run build first): the totals must
+// equal those of the native binary, A × B the manual sum of its days, and
+// nothing may leave localhost.
+// CHROMIUM=<executable> overrides the browser; E2E_SHOT=<dir> saves screenshots.
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import http from "node:http";
+import { homedir, tmpdir } from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { chromium } from "playwright-core";
+import { expected, fields, open, totals, value } from "./ui.mjs";
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const repo = path.resolve(here, "../..");
+const dist = path.resolve(here, "../dist");
+const tmp = mkdtempSync(path.join(tmpdir(), "agentops-e2e-"));
+const root = "/home/example/repos/demo-game"; // synthetic, need not exist
+
+// --- labeled synthetic fixtures ---
+function put(rel, text) {
+  const file = path.join(tmp, rel);
+  mkdirSync(path.dirname(file), { recursive: true });
+  writeFileSync(file, text);
+}
+const fixture = (name) =>
+  readFileSync(path.join(repo, "testdata", name), "utf8").replaceAll("{{ROOT}}", root);
+const dir = "-home-example-repos-demo-game";
+put(`home/.claude-conta2/projects/${dir}/s1.jsonl`, fixture("claude/session.jsonl"));
+put(`home/.claude-conta2/projects/${dir}/s1/subagents/agent-a.jsonl`, fixture("claude/subagent.jsonl"));
+// A copy of the Claude session one day later, so that an interval has two days.
+put(`home/.claude-conta2/projects/${dir}/s2.jsonl`, fixture("claude/session.jsonl")
+  .replaceAll("2026-01-01", "2026-01-02").replaceAll("c001", "c002").replace(/"u-(\d)/g, '"v-$1').replaceAll("msg_", "msg2_").replaceAll("toolu_", "toolu2_"));
+for (const n of ["main", "cumulative", "nousage", "outside", "rollout-synthetic"])
+  put(`home/.codex/sessions/2026/11/20/rollout-${n.replace("rollout-", "")}.jsonl`, fixture(`codex/${n}.jsonl`));
+// Decoys that must be ignored.
+put("home/.claude-conta2/.credentials.json", '{"SYNTHETIC":"DECOY"}');
+put("home/.claude-conta2/history.jsonl", '{"cwd":"/home/example/decoy"}\n');
+put("home/.codex/auth.json", '{"SYNTHETIC":"DECOY"}');
+put("home/.codex/history.jsonl", '{"cwd":"/home/example/decoy"}\n');
+// Another folder whose only log has no usage.
+put("empty/.codex/sessions/2026/11/20/rollout-nousage.jsonl", fixture("codex/nousage.jsonl"));
+put(`second/.claude/projects/${dir}/s9.jsonl`, fixture("claude/session.jsonl"));
+
+// --- native baseline: the real binary, SQLite and export ---
+const goLocal = path.join(homedir(), ".local/go/bin/go");
+const go = process.env.GO ?? (existsSync(goLocal) ? goLocal : "go");
+const bin = path.join(tmp, "agentops");
+execFileSync(go, ["build", "-o", bin, "./cmd/agentops"], { cwd: repo });
+put("config.json", JSON.stringify({
+  database: path.join(tmp, "native.db"),
+  projects: [{ slug: "demo", roots: [root], content_policy: "metadata",
+    sources: [{ provider: "claude", account: "claude2" }, { provider: "codex", account: "codex" }] }],
+}));
+const cfg = ["--config", path.join(tmp, "config.json")];
+execFileSync(bin, ["import", ...cfg, "--claude-dir", path.join(tmp, "home/.claude-conta2"), "--codex-home", path.join(tmp, "home/.codex")]);
+execFileSync(bin, ["export", ...cfg, "--period", "all", "--timezone", "UTC", "--out", path.join(tmp, "out")]);
+const zip = path.join(tmp, "out", readdirSync(path.join(tmp, "out")).find((f) => f.endsWith(".zip")));
+const member = (name) => JSON.parse(execFileSync("unzip", ["-p", zip, name], { maxBuffer: 1 << 26 }));
+const native = { ...member("daily-metrics.json"), models: member("agents.json").by_model, sessions: member("sessions.json").sessions };
+
+// --- servers: the static files, and an "elsewhere" that must never be reached ---
+const listen = (s) => new Promise((ok) => s.listen(0, "127.0.0.1", () => ok(s.address().port)));
+const served = [];
+const types = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".wasm": "application/wasm" };
+let held = null; // while an array, the WASM response waits in it
+const site = http.createServer((req, res) => {
+  served.push(`${req.method} ${req.url}`);
+  if (req.url === "/control-without-csp") {
+    const html = readFileSync(path.join(dist, "index.html"), "utf8").replace(/<meta http-equiv="Content-Security-Policy"[^>]*>/, "");
+    return res.writeHead(200, { "content-type": "text/html" }).end(html.replaceAll("./assets/", "/assets/"));
+  }
+  const file = path.join(dist, path.normalize(req.url === "/" ? "/index.html" : req.url.split("?")[0]));
+  if (req.method !== "GET" || !file.startsWith(dist) || !existsSync(file)) return res.writeHead(404).end();
+  const send = () => res.writeHead(200, { "content-type": types[path.extname(file)] ?? "application/octet-stream" }).end(readFileSync(file));
+  if (held && file.endsWith(".wasm")) held.push(send);
+  else send();
+});
+const reached = [];
+const elsewhere = http.createServer((req, res) => {
+  reached.push(req.url);
+  res.writeHead(200, { "access-control-allow-origin": "*" }).end("reached");
+});
+const external = []; // anything not on localhost goes to the proxy
+const proxy = http.createServer((req, res) => (external.push(req.url), res.writeHead(502).end()));
+proxy.on("connect", (req, socket) => (external.push(req.url), socket.end()));
+const url = `http://127.0.0.1:${await listen(site)}/`;
+const otherUrl = `http://127.0.0.1:${await listen(elsewhere)}/probe`;
+const proxyPort = await listen(proxy);
+
+function findChromium() {
+  if (process.env.CHROMIUM) return process.env.CHROMIUM;
+  const cache = path.join(homedir(), ".cache/ms-playwright");
+  const found = readdirSync(cache).filter((d) => d.startsWith("chromium_headless_shell-")).sort().at(-1);
+  return path.join(cache, found, "chrome-headless-shell-linux64/chrome-headless-shell");
+}
+const libs = path.join(homedir(), ".local/lib/pw-deps");
+const browser = await chromium.launch({
+  executablePath: findChromium(),
+  proxy: { server: `http://127.0.0.1:${proxyPort}`, bypass: "127.0.0.1" },
+  env: { ...process.env, LD_LIBRARY_PATH: [libs, process.env.LD_LIBRARY_PATH].filter(Boolean).join(":") },
+});
+
+try {
+  const context = await browser.newContext({ timezoneId: "UTC", viewport: { width: 1280, height: 900 } }); // native days are UTC
+  const page = await context.newPage();
+  const requests = [], workers = [], problems = [];
+  context.on("request", (r) => requests.push(r.url()));
+  page.on("worker", (w) => workers.push(w.url()));
+  page.on("console", (m) => m.type() === "error" && problems.push(m.text()));
+  page.on("pageerror", (e) => problems.push(String(e)));
+  const shots = process.env.E2E_SHOT;
+  const shot = async (name) => {
+    if (!shots) return;
+    mkdirSync(shots, { recursive: true });
+    await page.screenshot({ path: path.join(shots, `${name}.png`), fullPage: true });
+  };
+  const nav = page.getByRole("navigation", { name: "Abas" }).getByRole("link");
+  const allTabs = ["Visão geral", "Comparar A × B", "Consumo", "Sessões", "Avaliações", "Projetos", "Fontes", "Ajustes"];
+  const filters = page.getByRole("group", { name: "Filtros" });
+  const hash = () => page.evaluate(() => location.hash);
+  async function onlySources() {
+    assert.deepEqual(await nav.allInnerTexts(), ["Fontes"]);
+    assert.equal(await filters.count(), 0);
+    for (const h of ["visao", "comparar", "consumo", "sessoes", "avaliacoes", "projetos", "ajustes", "qualquer"]) {
+      await open(page, h);
+      await page.waitForFunction(() => location.hash === "#fontes");
+      assert.deepEqual(await nav.allInnerTexts(), ["Fontes"], h);
+    }
+    assert.equal(await page.locator("table[aria-label=Indicadores]").count(), 0);
+  }
+
+  await page.goto(`${url}#comparar`);
+  await page.getByText("Nenhuma pasta selecionada.").waitFor();
+  assert.equal(await hash(), "#fontes");
+  await onlySources();
+  await shot("1-fontes-vazio");
+
+  // The reading indicator can be very short: record whether it was ever rendered.
+  await page.evaluate(() => {
+    window.bar = [];
+    new MutationObserver(() => {
+      if (document.querySelector('progress[aria-label="Progresso da leitura"]')) window.sawReading = true;
+      const bar = document.querySelector('progress[aria-label="Progresso da análise"]');
+      if (bar && window.bar.at(-1) !== bar.value) window.bar.push(bar.value);
+    }).observe(document.body, { subtree: true, childList: true, characterData: true });
+  });
+  const input = page.getByTestId("folder");
+  const onlyRoot = async () => {
+    for (const box of await page.locator("label.root input[type=checkbox]").all())
+      if (![root, "Lembrar neste navegador"].includes((await box.locator("..").innerText()).trim())) await box.uncheck();
+  };
+  const select = async (...folders) => {
+    for (const [folder, logs] of folders) {
+      await input.setInputFiles(path.join(tmp, folder));
+      await page.getByText(`· ${logs} logs ·`).waitFor();
+    }
+    await page.getByRole("checkbox", { name: root }).waitFor();
+    await page.locator(".spinner").waitFor({ state: "detached" });
+    await onlyRoot();
+  };
+  const both = [["home/.claude-conta2", 3], ["home/.codex", 5]];
+  await select(...both);
+  assert.equal(await page.getByText("decoy").count(), 0);
+  assert.ok(await page.evaluate(() => window.sawReading), "no reading bar");
+
+  async function analyze() {
+    await page.getByRole("button", { name: "Analisar" }).click();
+    await page.getByText(/Análise concluída em|Falha na análise/).waitFor({ state: "attached", timeout: 60_000 });
+    assert.equal(await page.getByRole("alert").count(), 0, await page.locator("main").innerText());
+  }
+
+  // Hold the WASM so the indicator can be observed, past the 5 s hint.
+  held = [];
+  await page.getByRole("button", { name: "Analisar" }).click();
+  await page.getByRole("button", { name: "Analisando…" }).and(page.locator(":disabled")).waitFor();
+  await page.getByText("Carregando o núcleo…").waitFor();
+  await page.locator(".spinner").waitFor();
+  await page.getByText("1 s", { exact: true }).waitFor();
+  await page.getByText("Históricos grandes podem levar minutos").waitFor({ timeout: 10_000 });
+  assert.deepEqual(await nav.allInnerTexts(), ["Fontes"]);
+  const release = held;
+  held = null;
+  const started = Date.now();
+  for (const send of release) send();
+  await page.getByRole("table", { name: "Indicadores" }).waitFor({ timeout: 60_000 });
+  const ms = Date.now() - started;
+  assert.equal(await hash(), "#comparar");
+  assert.deepEqual(await nav.allInnerTexts(), allTabs);
+  assert.equal(await filters.getByRole("combobox", { name: "Período" }).count(), 0);
+  assert.equal(await filters.getByRole("combobox").count(), 3);
+  assert.equal(await page.getByRole("alert").count(), 0);
+  // The bar only advances and ends at 100%, over every selected log.
+  const bar = await page.evaluate(() => window.bar);
+  assert.ok(bar.length >= 2 && bar.every((v, i) => !i || v >= bar[i - 1]), `bar: ${bar}`);
+  assert.equal(bar.at(-1), 100);
+
+  const withUsage = native.sessions.filter((s) => s.tokens.samples > 0);
+  const day = (key) => native.days.find((d) => d.key === key);
+  assert.ok(native.totals.tokens.input_total > 0);
+  const want = expected(native.totals, withUsage.length);
+  assert.deepEqual(await totals(page), want);
+  await shot("2-visao");
+
+  await open(page, "consumo");
+  async function sameRows(title, groups, key) {
+    const table = page.getByRole("table", { name: title });
+    assert.equal(await table.locator("tbody tr").count(), groups.length, title);
+    for (const g of groups) {
+      const row = table.locator(`tr[data-row="${key(g)}"]`);
+      for (const f of fields.slice(0, 5)) assert.equal(await value(row.locator(`td[data-field="${f}"]`)), g.tokens[f] ?? null, `${title} ${key(g)} ${f}`);
+    }
+  }
+  const used = (list) => list.filter((g) => g.tokens.samples > 0);
+  await sameRows("Por dia", used(native.days), (g) => g.key);
+  await sameRows("Por modelo", used(native.models), (g) => (g.key === "unknown" ? "desconhecido" : g.key));
+  assert.equal(await page.locator('tr[data-row="<synthetic>"]').count(), 0);
+  for (const metric of ["Input total", "Output", "Cache gravado", "Composição"])
+    await page.getByRole("group", { name: "Métrica" }).getByRole("button", { name: metric }).click();
+  await page.locator('svg[aria-label="Série diária"] rect.hit').first().hover();
+  await page.getByRole("tooltip").waitFor();
+  await shot("3-consumo");
+
+  // A × B against the manual sum of the native days.
+  await open(page, "comparar");
+  const intervals = { A: ["2026-01-01", "2026-01-02"], B: ["2026-11-20", "2026-11-20"] };
+  for (const [name, [from, to]] of Object.entries(intervals)) {
+    await page.getByLabel(`Fim de ${name}`).fill(to);
+    await page.getByLabel(`Início de ${name}`).fill(from);
+  }
+  const manual = (days, f) => {
+    const values = days.map((d) => day(d).tokens[f] ?? null).filter((v) => v !== null);
+    return values.length ? values.reduce((a, b) => a + b, 0) : null;
+  };
+  const daysA = ["2026-01-01", "2026-01-02"], daysB = ["2026-11-20"];
+  const indicator = (key, col) => page.locator(`table[aria-label=Indicadores] tr[data-row="${key}"] td[data-col="${col}"]`);
+  const attr = async (locator) => {
+    const v = await locator.getAttribute("data-value");
+    return v === null ? null : Number(v);
+  };
+  for (const [col, days] of [["a", daysA], ["b", daysB]]) {
+    for (const [key, f] of [["total", "input_total"], ["uncached", "input_uncached"], ["read", "cache_read"], ["write", "cache_write"], ["output", "output_total"], ["reasoning", "reasoning_output"]])
+      assert.equal(await attr(indicator(key, col)), manual(days, f), `${col} ${key}`);
+    assert.equal(await attr(indicator("requests", col)), days.reduce((n, d) => n + day(d).tokens.samples, 0), `${col} requests`);
+    assert.equal(await attr(indicator("daily", col)), manual(days, "input_total") / days.length, `${col} daily`);
+    assert.equal(await attr(indicator("activeDays", col)), days.length, `${col} days`);
+  }
+  const mdA = manual(daysA, "input_total") / 2, mdB = manual(daysB, "input_total");
+  const change = (Math.abs(mdB - mdA) / mdA * 100).toLocaleString("pt-BR", { maximumFractionDigits: 1 });
+  const title = await page.getByRole("heading", { level: 1 }).innerText();
+  assert.equal(title, `B gastou ${change}% ${mdB > mdA ? "mais" : "menos"} input por dia que A`);
+  await page.getByTestId("sizes").waitFor();
+  const bars = page.locator('svg[aria-label="Input por dia, A e B"] rect.hit');
+  assert.equal(await bars.count(), 2);
+  await bars.first().hover();
+  assert.match(await page.getByRole("tooltip").innerText(), /A 1 jan[^\n]*\nB 20 nov/);
+  await shot("4-comparar");
+  await page.getByRole("button", { name: "Trocar A e B" }).click();
+  assert.equal(await attr(indicator("total", "a")), manual(daysB, "input_total"));
+  for (const name of ["Hoje × ontem", "7 dias × 7 anteriores", "Esta semana × anterior", "Este mês × anterior", "30 dias × 30 anteriores"])
+    await page.getByRole("button", { name }).click();
+  assert.ok(await page.evaluate(() => localStorage.getItem("agentops.cmp")));
+
+  await open(page, "sessoes");
+  await page.getByRole("combobox", { name: "Período" }).selectOption("all");
+  const rows = page.getByRole("table", { name: "Sessões" }).locator("tbody tr");
+  assert.equal(await rows.count(), withUsage.length);
+  for (const s of withUsage) {
+    const row = page.locator(`tr[data-row="${s.provider}/${s.account}/${s.source_session_id}"]`);
+    assert.equal(await value(row.locator('td[data-field="input_total"]')), s.tokens.input_total, s.source_session_id);
+  }
+  await shot("5-sessoes");
+  await rows.first().click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("heading", { name: /Ferramentas/ }).waitFor();
+  await dialog.getByRole("button", { name: "5 estrelas" }).click();
+  await shot("6-sessao");
+  await page.keyboard.press("Escape");
+  await dialog.waitFor({ state: "detached" });
+  await open(page, "avaliacoes");
+  await page.getByRole("heading", { name: "Avalie suas conversas" }).waitFor();
+  await shot("7-avaliacoes");
+  await open(page, "projetos");
+  await page.locator(`table[aria-label=Projetos] tr[data-row="${root}"]`).click();
+  await page.waitForFunction(() => location.hash === "#sessoes");
+  assert.equal(await page.getByRole("combobox", { name: "Projeto" }).inputValue(), root);
+  await open(page, "ajustes");
+  assert.equal(await filters.count(), 0);
+  await page.getByRole("spinbutton").first().fill("3");
+  await shot("8-ajustes");
+  // Narrow screen and dark theme: nothing wider than the window.
+  await page.setViewportSize({ width: 390, height: 800 });
+  await page.emulateMedia({ colorScheme: "dark" });
+  for (const h of ["visao", "comparar", "consumo", "sessoes", "avaliacoes", "projetos", "fontes", "ajustes"]) {
+    await open(page, h);
+    await page.waitForTimeout(50);
+    const width = await page.evaluate(() => document.documentElement.scrollWidth);
+    assert.ok(width <= 390, `${h}: ${width}px wide`);
+    if (h === "comparar") await shot("9-estreito-escuro");
+  }
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.emulateMedia({ colorScheme: "light" });
+
+  // Nothing from the logs is stored without opt-in.
+  const stored = () =>
+    page.evaluate(
+      () =>
+        new Promise((ok) => {
+          const open = indexedDB.open("agentops", 1);
+          open.onupgradeneeded = () => open.result.createObjectStore("kv");
+          open.onsuccess = () => {
+            const keys = open.result.transaction("kv").objectStore("kv").getAllKeys();
+            keys.onsuccess = () => (open.result.close(), ok(keys.result.join()));
+          };
+        }),
+    );
+  assert.equal(await stored(), "");
+
+  // Remember, reload, reimport from the saved state, erase.
+  await open(page, "fontes");
+  const remember = page.getByRole("checkbox", { name: "Lembrar neste navegador" });
+  await remember.check();
+  await analyze();
+  await page.getByText("Lembrado neste navegador").waitFor();
+  assert.equal(await stored(), "last,state");
+  await page.goto(url);
+  await page.reload();
+  await page.getByText("Resultado salvo neste navegador em").waitFor();
+  assert.equal(await hash(), "#comparar");
+  assert.deepEqual(await nav.allInnerTexts(), allTabs);
+  assert.deepEqual(await totals(page), want);
+  // Other order of selection: the saved state must still apply.
+  await open(page, "fontes");
+  await select(...[...both].reverse());
+  assert.ok(await remember.isChecked());
+  await analyze();
+  await page.getByText("Lembrado neste navegador").waitFor();
+  await page.getByText("sem mudança desde a última análise").first().waitFor();
+  assert.deepEqual(await totals(page), want, "reimport");
+  await open(page, "projetos"); // the working directories come from the saved state
+  assert.deepEqual(await page.locator("table[aria-label=Projetos] tbody tr").evaluateAll((l) => l.map((r) => r.dataset.row)), [root]);
+  await open(page, "ajustes");
+  await page.getByRole("button", { name: "Apagar dados lembrados" }).click();
+  await page.getByText("Dados locais apagados.").waitFor();
+  await onlySources();
+  assert.equal(await page.evaluate(() => Object.keys(localStorage).join()), "");
+  await page.reload();
+  await page.getByText("Nenhuma pasta selecionada.").waitFor();
+  await page.waitForTimeout(300);
+  await onlySources();
+  assert.equal(await stored(), "");
+
+  // An analysis without any usage record stays on the sources and says why.
+  await input.setInputFiles(path.join(tmp, "empty/.codex"));
+  await page.getByRole("checkbox", { name: root }).waitFor();
+  await page.locator(".spinner").waitFor({ state: "detached" });
+  await analyze();
+  await page.getByText("Nenhum registro de uso").waitFor();
+  await onlySources();
+
+  // Two Claude accounts in one analysis (one call per source, same store).
+  await page.reload();
+  await select(["home/.claude-conta2", 3], ["second/.claude", 1]);
+  await analyze();
+  await page.getByRole("table", { name: "Indicadores" }).waitFor();
+  await open(page, "consumo");
+  await page.getByRole("combobox", { name: "Período" }).selectOption("all");
+  const accounts = page.getByRole("table", { name: "Por conta" }).locator("tbody tr");
+  assert.deepEqual((await accounts.locator("th").allInnerTexts()).sort(), ["claude/claude", "claude/claude2"]);
+
+  assert.deepEqual(problems, []);
+  // Network, before the deliberate probes below.
+  const outside = requests.filter((u) => !u.startsWith(url) && !u.startsWith("blob:") && !u.startsWith("data:"));
+  assert.deepEqual(outside, []);
+  assert.deepEqual(external, []);
+  assert.deepEqual(reached, []);
+  assert.ok(served.every((r) => r.startsWith("GET ")), served.join("\n"));
+  assert.ok(workers.length > 0 && workers.every((w) => w.startsWith("blob:")), `workers: ${workers}`);
+
+  // CSP: a fetch to another origin is blocked in the page and in a blob worker
+  // like ours; without the policy the same worker reaches it (control).
+  const probe = (target) =>
+    page.evaluate(async (target) => {
+      const code = `fetch(${JSON.stringify(target)}).then(() => postMessage("reached"), () => postMessage("blocked"))`;
+      const worker = await new Promise((ok) => {
+        const w = new Worker(URL.createObjectURL(new Blob([code], { type: "text/javascript" })));
+        w.onmessage = (e) => ok(e.data);
+      });
+      const main = await fetch(target).then(() => "reached", () => "blocked");
+      return { main, worker };
+    }, target);
+  const before = problems.length;
+  assert.deepEqual(await probe(otherUrl), { main: "blocked", worker: "blocked" });
+  assert.deepEqual(reached, []);
+  const refusals = problems.slice(before).filter((p) => p.includes("Content Security Policy"));
+  assert.ok(refusals.length >= 2, `blocked by something else: ${problems.slice(before)}`);
+  // Same origin, same page, without the meta tag (served, not intercepted).
+  await page.goto(`${url}control-without-csp`);
+  assert.deepEqual(await probe(otherUrl), { main: "reached", worker: "reached" });
+
+  console.log(JSON.stringify({ ok: true, browser: browser.version(), analyze_ms: ms, native_totals: native.totals.tokens,
+    events: native.totals.events, requests: requests.length, external: external.length }));
+} finally {
+  await browser.close();
+  for (const s of [site, elsewhere, proxy]) s.close();
+  rmSync(tmp, { recursive: true, force: true });
+}
