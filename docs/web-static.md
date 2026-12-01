@@ -6,7 +6,7 @@ Projeto em `web-static/`, separado de `web/`. Tudo roda no navegador: os arquivo
 ```sh
 cd web-static
 npm install
-npm run build   # dist/: página + assets/agentops-<hash>.wasm (Go em ~/.local/go/bin ou $GO)
+npm run build   # dist/: página + assets/agentops-<hash>.wasm (Go no PATH ou $GO)
 npm run serve   # http://127.0.0.1:8080
 ```
 Não há service worker. JS, CSS e WASM têm o hash do conteúdo no nome; só `index.html` precisa ser revalidado: `npm run serve` o envia com `no-store`, e um host estático não deve guardá-lo por muito tempo. Quem usou `python3 -m http.server` com um build anterior (sem `Cache-Control`, WASM sem hash) deve recarregar sem cache uma vez (`Ctrl+Shift+R`) e reiniciar o servidor com `npm run serve`.
@@ -15,6 +15,9 @@ Não abrir `dist/index.html` por `file://`. Não há modo `dev`: o CSP bloqueia 
 
 ## Deploy (Azure Static Web Apps)
 O workflow executa em push na `main`, em pull requests e manualmente por `workflow_dispatch`. Ele instala Go e Node, executa `npm ci && npm run build` em `web-static/` e publica `web-static/dist` usando o secret configurado no repositório. O Vite copia `public/staticwebapp.config.json` para o build, incluindo cabeçalhos de segurança, cache e o MIME de WASM. Ao fechar um pull request, o ambiente de prévia é encerrado. A publicação depende de aprovação explícita para o deploy.
+
+## Deploy na Cloudflare Pages
+Em Workers & Pages → Create → Pages → Connect to Git, selecione o repositório AgentOps e a branch `main`. Deixe Root directory vazio, configure Build command como `cd web-static && npm ci && npm run build` e Build output como `web-static/dist`. Defina as variáveis `GO_VERSION=1.27.4` e `NODE_VERSION=24`. O nome escolhido para o projeto define o endereço `<nome>.pages.dev`. A publicação depende de aprovação explícita para o deploy.
 
 ## Fluxo
 Sem dados analisados só existe a aba **Fontes**: as outras abas e os filtros não são exibidos, e qualquer outro `#hash` volta para `#fontes`. Não há dados de exemplo.
