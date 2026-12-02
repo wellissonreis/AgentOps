@@ -1,12 +1,12 @@
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import { Bars, Swatch } from "./charts";
 import {
-  aligned, breakdown, change, dayDetail, dayHeadline, dayNames, dayPeriods, dayRows, defaultDays, headline, indicators, missing,
+  aligned, breakdown, change, costChange, costContributions, dayDetail, dayNames, dayPeriods, dayRows, defaultDays, indicators, missing,
   intervalLabel, ordered, preset, presets, referenceDay, storedDays, storedIntervals, summary, swap, validDay,
   type Change, type DayPeriod, type Days, type Intervals, type Summary,
 } from "./compare";
-import { addDays, agg, type Agg } from "./data";
-import { c, dayLabel, formats, longDay, n, pct } from "./format";
+import { addDays, agg, type Agg, type Data, type Filters, type Prices } from "./data";
+import { c, dayLabel, formats, longDay, n, pct, usd } from "./format";
 import { read, write } from "./local";
 import type { ViewProps } from "./views";
 
@@ -52,6 +52,8 @@ function Indicators({ A, B, a, b, columns, direction }: IndicatorsProps) {
           </thead>
           <tbody>
             {indicators.map(({ key, label, format, worse }) => (
+              <Fragment key={key}>
+              {(["total", "requests", "perPrompt"].includes(key)) && <tr><th colSpan={4}>{key === "total" ? "Tokens e contexto" : key === "requests" ? "Atividade" : "Métricas normalizadas"}</th></tr>}
               <tr key={key} data-row={key}>
                 <th scope="row">{label}</th>
                 {([["a", A[key], a], ["b", B[key], b]] as const).map(([col, v, of]) => {
@@ -61,13 +63,14 @@ function Indicators({ A, B, a, b, columns, direction }: IndicatorsProps) {
                       key={col} className="num" data-col={col} data-value={v ?? undefined}
                       title={v === null ? "não informado" : without ? `${n(v)} · soma parcial: ${without} de ${of.total.n} amostras sem o campo` : String(v)}
                     >
-                      {formats[format](v)}
-                      {without ? "*" : ""}
+                      {v === null && key === "costPrompt" && !of.prompts ? "sem prompts" : v === null && format === "usd" ? "defina preços" : formats[format](v)}
+                      {without || (format === "usd" && v !== null && of.cost.partial) ? "*" : ""}
                     </td>
                   );
                 })}
-                <Delta d={change(A[key], B[key], worse, format === "percent")} />
+                <Delta d={(key === "costPrompt" || key === "perPrompt") && (!A.prompts || !B.prompts) ? { text: "sem prompts", tone: "" } : format === "usd" && (A[key] === null || B[key] === null) ? { text: "defina preços", tone: "" } : A[key] === 0 && format !== "percent" ? { text: "sem base em A", tone: "" } : change(A[key], B[key], worse, format === "percent")} />
               </tr>
+              </Fragment>
             ))}
           </tbody>
         </table>
@@ -79,6 +82,30 @@ function Indicators({ A, B, a, b, columns, direction }: IndicatorsProps) {
       </p>
     </div>
   );
+}
+
+
+function CostComparison({ data, filters, prices, i, a, b, A, B }: { data: Data; filters: Filters; prices: Prices; i: Intervals; a: Agg; b: Agg; A: Summary; B: Summary }) {
+  const contributions = costContributions(data, i, filters, prices);
+  const partial = a.cost.partial || b.cost.partial;
+  const display = (v: number | null, aggregate: Agg, prompt = false) => v === null
+    ? prompt && !aggregate.prompts ? "sem prompts" : "defina preços"
+    : `${usd(v)}${aggregate.cost.partial ? "*" : ""}`;
+  const metrics = [["Custo estimado total", A.cost, B.cost, false], ["Custo estimado por dia", A.costDaily, B.costDaily, false], ["Custo estimado por prompt", A.costPrompt, B.costPrompt, true]] as const;
+  return <section className="panel">
+    <h2>Custo estimado: B em relação a A</h2>
+    <p><b>{costChange(A.cost, B.cost)}</b>{partial ? " · custo parcial*" : ""}</p>
+    <div className="scroll"><table aria-label="Custos estimados"><thead><tr><th>Métrica</th><th>A</th><th>B</th><th>B − A</th><th>Variação</th></tr></thead><tbody>
+      {metrics.map(([label, av, bv, prompt]) => <tr key={label}><th>{label}</th><td>{display(av, a, prompt)}</td><td>{display(bv, b, prompt)}</td><td>{av === null || bv === null ? "—" : usd(bv - av)}</td><td>{prompt && (!a.prompts || !b.prompts) ? "sem prompts" : costChange(av, bv)}</td></tr>)}
+    </tbody></table></div>
+    <p className="muted small">Média diária: A ÷ {A.days} {A.days === 1 ? "dia" : "dias"} do período; B ÷ {B.days} {B.days === 1 ? "dia" : "dias"} do período. Contam todos os dias corridos do intervalo, inclusive sem uso.</p>
+    {partial && <p className="notice">* Custo parcial: faltam preços ou dados. As contribuições não reconciliam o custo total real.</p>}
+    <div className="grid two">{([["models", "Por modelo"], ["sessions", "Por sessão (10 maiores e demais)"], ["tokens", "Por tipo de token"]] as const).map(([key, title]) => <div key={key}>
+      <h3>{title}</h3><div className="scroll"><table aria-label={`Contribuição ${title.toLowerCase()}`}><thead><tr><th>Grupo</th><th>A estimado</th><th>B estimado</th><th>Contribuição B − A</th></tr></thead><tbody>
+      {contributions[key].map(row => <tr key={row.key}><th scope="row">{row.key}</th><td>{usd(row.a)}</td><td>{usd(row.b)}</td><td>{usd(row.delta)}</td></tr>)}
+      {!contributions[key].length && <tr><td colSpan={4}>Sem custo calculável; defina preços.</td></tr>}
+      </tbody></table></div></div>)}</div>
+  </section>;
 }
 
 export function Compare(props: ViewProps) {
@@ -124,7 +151,7 @@ function ByDay({ data, filters, prices }: ViewProps) {
   };
   const card = (key: keyof Days, name: string, s: Summary, tone: string) => (
     <div className="panel day" role="group" aria-label={name}>
-      <div className="lbl"><Swatch tone={tone} /> {name} · {longDay(days[key])}</div>
+      <div className="lbl"><Swatch tone={tone} /> {key.toUpperCase()} · {name} · {longDay(days[key])}</div>
       <div className="stepper">
         <button aria-label={`${name}: um dia antes`} onClick={() => apply({ ...days, [key]: addDays(days[key], -1) })}>◀</button>
         <DateInput label={name} value={days[key]} onChange={(v) => apply({ ...days, [key]: v })} />
@@ -143,7 +170,7 @@ function ByDay({ data, filters, prices }: ViewProps) {
   );
   return (
     <>
-      <h1>{dayHeadline(days, A, B)}</h1>
+      <h1>Comparação: B em relação a A</h1>
       <p data-testid="detail">{dayDetail(days, A, B)}</p>
       <p className="muted small">Os filtros de projeto, modelo e conta valem aqui.</p>
       <div className="versus">
@@ -151,6 +178,7 @@ function ByDay({ data, filters, prices }: ViewProps) {
         <button aria-label="Trocar os dias" onClick={() => apply({ a: days.b, b: days.a })}>⇄ Trocar</button>
         {card("b", "Segundo dia", B, "s-b")}
       </div>
+      <CostComparison data={data} filters={filters} prices={prices} i={{ a1: days.a, a2: days.a, b1: days.b, b2: days.b }} a={a} b={b} A={A} B={B} />
       <Indicators A={A} B={B} a={a} b={b} columns={names} direction={`Variação: de ${names[0]} para ${names[1]}. `} />
       <div className="panel">
         <div className="head">
@@ -205,7 +233,7 @@ function ByPeriod({ data, filters, prices, projectLabel }: ViewProps) {
   const tables = [["models", "Por modelo", "Modelo"], ["projects", "Por projeto", "Projeto"]] as const;
   return (
     <>
-      <h1>{headline(A, B, i)}</h1>
+      <h1>Comparação: B em relação a A</h1>
       <p className="muted">
         A: {range(i.a1, i.a2)} ({plural(A.days)}) · B: {range(i.b1, i.b2)} ({plural(B.days)}). Os filtros de projeto, modelo e conta valem aqui.
       </p>
@@ -261,6 +289,7 @@ function ByPeriod({ data, filters, prices, projectLabel }: ViewProps) {
           />
         </div>
       </div>
+      <CostComparison data={data} filters={filters} prices={prices} i={i} a={a} b={b} A={A} B={B} />
       <Indicators A={A} B={B} a={a} b={b} columns={labels} />
       <div className="grid two">
         {tables.map(([by, title, heading]) => {

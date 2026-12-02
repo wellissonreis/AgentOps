@@ -34,3 +34,6 @@ Atualize uma linha por ficha. Estados: TODO / DOING / BLOCKED / DONE / FAILED. E
 | UX-01 | DONE | Implementação direta | Codex gpt-6.1-terra (tmux worker) | botão único Analisar com IA (Claude/ChatGPT), pergunta genérica editável, cartão arrastável; botão de leitura renomeado "Ler pastas"; npm 83/83 + build + e2e (TL) | — | — | 3 / 2 (UX-01b ambiguidade de botões; UX-01c tipos dos testes) |
 | CF-01 | DONE | Implementação direta | Codex gpt-6.1-terra low | Cloudflare Pages: _headers (CSP, no-store, wasm), Go pelo PATH; build limpo + npm 83/83 (TL) | — | — | 1 / 0 |
 | DEPLOY-02 | DONE | Implementação direta | Tech Lead (shell) | Azure desligado: workflow e staticwebapp.config.json removidos; deploy só na Cloudflare | — | — | 1 / 0 |
+| AO-20 | DONE | Prototype Driven | Codex gpt-6.1-terra medium (tmux worker) | Comparar A × B por custo: B em relação a A, custo/dia e /prompt, contribuição por modelo/sessão/token | ~3 | — | 1 / 0 |
+| AO-21 | DOING | TDD | Codex gpt-6.1-terra medium (tmux worker) | Analisar com IA: métricas por padrão, conversas opt-in por sessão, pergunta por origem | — | — | — |
+| AO-22 | TODO | Prototype Driven | Codex gpt-6.1-terra medium (tmux worker) | Navegação por custo nas abas (Visão, Consumo, Sessões, Avaliações, Projetos, Fontes, Ajustes) | — | — | — |

@@ -46,8 +46,8 @@ linha_barra() {
 secao_fichas() {
   local arq="$RAIZ/specs/STATUS.md" id estado n i abertas=""
   local feitas=0 total=0
-  local -a nomes=("M1 AO-00..05" "M2 AO-06..10" "M3 AO-11..12" "M4 AO-13..16")
-  local -a de=(0 6 11 13) ate=(5 10 12 16) mf=(0 0 0 0) mt=(0 0 0 0)
+  local -a nomes=("M1 AO-00..05" "M2 AO-06..10" "M3 AO-11..12" "M4 AO-13..16" "M5 AO-20..22")
+  local -a de=(0 6 11 13 20) ate=(5 10 12 16 22) mf=(0 0 0 0 0) mt=(0 0 0 0 0)
   secao "FICHAS"
   [ -r "$arq" ] || { vazio "indisponível"; return 0; }
   while IFS='|' read -r _ id estado _; do
@@ -61,14 +61,14 @@ secao_fichas() {
     esac
     [[ "$id" =~ ^AO-([0-9]+)$ ]] || continue
     n=$((10#${BASH_REMATCH[1]}))
-    for i in 0 1 2 3; do
+    for i in 0 1 2 3 4; do
       [ "$n" -ge "${de[i]}" ] && [ "$n" -le "${ate[i]}" ] || continue
       mt[i]=$((mt[i] + 1))
       [ "$estado" != DONE ] || mf[i]=$((mf[i] + 1))
     done
   done <"$arq"
   linha_barra TOTAL "$feitas" "$total"
-  for i in 0 1 2 3; do linha_barra "${nomes[i]}" "${mf[i]}" "${mt[i]}"; done
+  for i in 0 1 2 3 4; do linha_barra "${nomes[i]}" "${mf[i]}" "${mt[i]}"; done
   if [ -n "$abertas" ]; then printf '%s' "$abertas"; else vazio "nenhuma DOING/BLOCKED"; fi
 }
 

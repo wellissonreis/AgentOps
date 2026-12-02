@@ -128,14 +128,14 @@ describe("with data", () => {
     const heading = () => screen.getByRole("heading", { level: 1 }).textContent;
     const first = () => (screen.getByLabelText("Primeiro dia", { selector: "input" }) as HTMLInputElement).value;
     expect(screen.getByRole("button", { name: "Dia × Dia" }).getAttribute("aria-pressed")).toBe("true");
-    expect(heading()).toBe("No dia 01/01 você gastou 1\u00a0mil de input, 100% a mais que em 02/01 (500).");
+    expect(heading()).toBe("Comparação: B em relação a A");
     expect(Object.keys(localStorage)).toEqual([]);
     fireEvent.click(screen.getByRole("button", { name: "Primeiro dia: um dia antes" }));
     expect(first()).toBe("2025-12-31");
-    expect(heading()).toBe("No dia 31/12/2025 não houve uso; em 02/01/2026 você gastou 500 de input.");
+    expect(heading()).toBe("Comparação: B em relação a A");
     fireEvent.click(screen.getByRole("button", { name: "Primeiro dia: um dia depois" }));
     fireEvent.click(screen.getByRole("button", { name: "Trocar os dias" }));
-    expect(heading()).toBe("No dia 02/01 você gastou 500 de input, 50% a menos que em 01/01 (1\u00a0mil).");
+    expect(heading()).toBe("Comparação: B em relação a A");
     expect(JSON.parse(localStorage.getItem("agentops.cmpDays")!)).toEqual({ a: "2026-01-02", b: "2026-01-01" });
     fireEvent.click(row("Dia a dia", "2026-01-02"));
     expect(JSON.parse(localStorage.getItem("agentops.cmpDays")!)).toEqual({ a: "2026-01-01", b: "2026-01-02" });
@@ -143,7 +143,7 @@ describe("with data", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Comparar períodos" }));
     fireEvent.click(screen.getByRole("button", { name: "Hoje × ontem" }));
-    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("No dia 02/01 você gastou 50% a menos de input por dia que no dia 01/01.");
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Comparação: B em relação a A");
     expect(within(screen.getByRole("table", { name: "Indicadores" })).getByRole("columnheader", { name: "01/01" })).toBeTruthy();
     expect(within(screen.getByRole("table", { name: "Por projeto" })).getByRole("columnheader", { name: "02/01" })).toBeTruthy();
     const cell = (key: string, col: string) => row("Indicadores", key).querySelector(`[data-col="${col}"]`)!;
@@ -154,7 +154,7 @@ describe("with data", () => {
     expect(cell("sessions", "d").className).not.toMatch(/better|worse/);
     expect(JSON.parse(localStorage.getItem("agentops.cmp")!)).toEqual({ a1: "2026-01-01", a2: "2026-01-01", b1: "2026-01-02", b2: "2026-01-02" });
     fireEvent.click(screen.getByRole("button", { name: "Trocar A e B" }));
-    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("No dia 01/01 você gastou 100% a mais de input por dia que no dia 02/01.");
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Comparação: B em relação a A");
     fireEvent.change(screen.getByLabelText("Fim de B"), { target: { value: "2026-01-02" } });
     expect(screen.getByTestId("sizes").textContent).toContain("tamanhos diferentes");
     expect(row("Por projeto", "/r/app").textContent).toContain("app");

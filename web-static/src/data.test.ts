@@ -241,3 +241,34 @@ describe("day × day", () => {
 it("groups Windows sessions under the original selected root", () => {
   expect(projectOf("c:/users/x/repos/app/sub", ["C:\\Users\\X\\repos\\app"])).toBe("C:\\Users\\X\\repos\\app");
 });
+
+describe("comparação de custos", () => {
+  it("descreve B em relação a A e trata base zero", async () => {
+    const { costChange } = await import("./compare");
+    expect(costChange(20.35, 13.08)).toBe("queda · -35,7%");
+    expect(costChange(0, 0)).toBe("sem base em A");
+    expect(costChange(null, 1)).toBe("defina preços");
+  });
+  it("reconcilia agrupamentos e inverte contribuições ao trocar", async () => {
+    const { costContributions } = await import("./compare");
+    const prices = { m1: { i: 1, r: 2, w: 3, o: 4 }, m2: { i: 5, r: 6, w: 7, o: 8 } };
+    const i = { a1: days[0], a2: days[1], b1: days[2], b2: days[3] };
+    const a = agg(data, i.a1, i.a2, noFilters, prices), b = agg(data, i.b1, i.b2, noFilters, prices);
+    const groups = costContributions(data, i, noFilters, prices, 1);
+    const reverse = costContributions(data, swap(i), noFilters, prices, 1);
+    for (const k of ["models", "sessions", "tokens"] as const) {
+      expect(groups[k].reduce((sum, r) => sum + r.delta, 0)).toBeCloseTo(b.cost.usd! - a.cost.usd!, 12);
+      for (const row of groups[k]) expect(reverse[k].find(r => r.key === row.key)?.delta).toBeCloseTo(-row.delta, 12);
+    }
+    expect(groups.sessions.some(r => r.key === "Demais")).toBe(true);
+    expect(agg(data, i.a1, i.a2, noFilters, { m1: prices.m1 }).cost.partial).toBe(true);
+  });
+  it("usa dias corridos e não divide por zero prompts ou preço ausente", () => {
+    const a = agg(data, days[0], days[1], noFilters, { m1: { i: 1 }, m2: { i: 1 } });
+    const s = summary(a, days[0], "2026-03-07");
+    expect(s.days).toBe(7);
+    expect(s.costDaily).toBeCloseTo(s.cost! / 7);
+    expect(summary(agg(data, days[3], days[3], noFilters, { m1: { i: 1 } }), days[3], days[3]).costPrompt).toBeNull();
+    expect(summary(agg(data, days[0], days[0]), days[0], days[0]).costDaily).toBeNull();
+  });
+});

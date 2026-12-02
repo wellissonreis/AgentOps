@@ -88,7 +88,9 @@ export function summary(a: Agg, from: string, to: string) {
     compactions: a.compactions,
     score: a.sessions.length ? a.sessions.reduce((n, s) => n + s.info.score.value, 0) / a.sessions.length : null,
     activeDays: a.days.size,
-    cost: a.total.n === 0 ? null : a.cost.usd,
+    cost: a.total.n === 0 ? 0 : a.cost.usd,
+    costDaily: a.total.n === 0 ? 0 : a.cost.usd === null ? null : a.cost.usd / days,
+    costPrompt: a.prompts && (a.cost.usd !== null || !a.total.n) ? (a.cost.usd ?? 0) / a.prompts : null,
   };
 }
 export type Summary = ReturnType<typeof summary>;
@@ -122,7 +124,9 @@ export const indicators: { key: Exclude<keyof Summary, "days">; label: string; f
   { key: "compactions", label: "Compactações", format: "count", worse: 1 },
   { key: "score", label: "Nota automática média", format: "score", worse: -1 },
   { key: "activeDays", label: "Dias com uso", format: "count", worse: 0 },
-  { key: "cost", label: "Custo estimado", format: "usd", worse: 1 },
+  { key: "cost", label: "Custo estimado total", format: "usd", worse: 1 },
+  { key: "costDaily", label: "Custo estimado por dia", format: "usd", worse: 1 },
+  { key: "costPrompt", label: "Custo estimado por prompt", format: "usd", worse: 1 },
 ];
 
 const decimal = (x: number) => x.toLocaleString("pt-BR", { maximumFractionDigits: 1 });
@@ -277,4 +281,46 @@ export function dayRows(data: Data, period: DayPeriod, ref: string, filters: Fil
       change: !s && !days.has(previous) ? change(null, null, 1) : change(before, now, 1),
     };
   });
+}
+
+/** Estimated cost contributions, using the same priced token fields as agg. */
+export function costContributions(data: Data, i: Intervals, filters: Filters, prices: Prices, limit = 10) {
+  type Groups = { models: Map<string, number>; sessions: Map<string, number>; tokens: Map<string, number> };
+  const collect = (from: string, to: string): Groups => {
+    const groups: Groups = { models: new Map(), sessions: new Map(), tokens: new Map() };
+    const add = (map: Map<string, number>, key: string, amount: number) => map.set(key, (map.get(key) ?? 0) + amount);
+    for (const r of data.requests) {
+      const session = data.sessions[r.session];
+      if (!r.day || r.day < from || r.day > to || (filters.project && session.project !== filters.project) ||
+          (filters.source && session.source !== filters.source) || (filters.model && r.model !== filters.model)) continue;
+      const p = prices[r.model];
+      if (!p || !(p.i || p.r || p.w || p.o)) continue;
+      let total = 0;
+      for (const [key, rate, column] of [["Input sem cache", p.i, T.uncached], ["Cache lido", p.r, T.read], ["Cache gravado", p.w, T.write], ["Output", p.o, T.output]] as const) {
+        const cost = rate && r.v[column] !== null ? rate * r.v[column]! / 1e6 : 0;
+        add(groups.tokens, key, cost);
+        total += cost;
+      }
+      add(groups.models, r.model, total);
+      add(groups.sessions, session.key, total);
+    }
+    return groups;
+  };
+  const a = collect(i.a1, i.a2), b = collect(i.b1, i.b2);
+  const rows = (key: keyof Groups) => [...new Set([...a[key].keys(), ...b[key].keys()])]
+    .map(keyName => { const av = a[key].get(keyName) ?? 0, bv = b[key].get(keyName) ?? 0; return { key: keyName, a: av, b: bv, delta: bv - av }; })
+    .sort((x, y) => Math.abs(y.delta) - Math.abs(x.delta) || x.key.localeCompare(y.key));
+  const sessions = rows("sessions");
+  if (sessions.length > limit) {
+    const rest = sessions.splice(limit);
+    sessions.push({ key: "Demais", a: rest.reduce((n, r) => n + r.a, 0), b: rest.reduce((n, r) => n + r.b, 0), delta: rest.reduce((n, r) => n + r.delta, 0) });
+  }
+  return { models: rows("models"), sessions, tokens: rows("tokens") };
+}
+
+export function costChange(a: number | null, b: number | null) {
+  if (a === null || b === null) return "defina preços";
+  if (a === 0) return "sem base em A";
+  const delta = (b - a) / a * 100;
+  return `${delta < -0.05 ? "queda" : delta > 0.05 ? "alta" : "sem variação"} · ${delta > 0.05 ? "+" : ""}${decimal(Math.abs(delta) < 0.05 ? 0 : delta)}%`;
 }
