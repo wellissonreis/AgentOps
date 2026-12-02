@@ -335,10 +335,14 @@ describe("export and conversation", () => {
   const exportDialog = () => screen.getByRole("dialog", { name: /^Analisar com IA$/ });
   const options = () => fireEvent.click(within(exportDialog()).getByText("Mais opções"));
   const button = (name: string) => within(exportDialog()).getByRole("button", { name }) as HTMLButtonElement;
+  const selectConversation = () => {
+    fireEvent.click(within(exportDialog()).getByRole("checkbox", { name: "Incluir as conversas" }));
+    fireEvent.click(within(exportDialog()).getByRole("checkbox", { name: /claude\/claude\/abcdefgh-1/ }));
+  };
   const confirm = () => within(exportDialog()).findByRole("checkbox", { name: /Confirmo/ });
   const choose = (name: string, value: string) => fireEvent.change(within(exportDialog()).getByRole("combobox", { name }), { target: { value } });
 
-  it("exports the conversations by default, after a confirmation, and stores none", async () => {
+  it("opens with metrics only, then exports explicitly selected conversations after confirmation", async () => {
     const read = reader();
     const writeText = vi.fn().mockResolvedValue(undefined);
     Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
@@ -349,7 +353,10 @@ describe("export and conversation", () => {
     options();
     choose("Período do export", "all");
     const box = within(exportDialog()).getByRole("checkbox", { name: "Incluir as conversas" }) as HTMLInputElement;
-    expect(box.checked).toBe(true);
+    expect(box.checked).toBe(false);
+    expect(read).not.toHaveBeenCalled();
+    expect(preview()).not.toContain(SECRET);
+    selectConversation();
     expect(exportDialog().textContent).toContain("sai no arquivo");
     await waitFor(() => expect(preview()).toContain(`${SECRET} pergunta`));
     expect(preview()).toContain("| Input total | 1.500 |");
@@ -405,6 +412,7 @@ describe("export and conversation", () => {
     fireEvent.click(screen.getAllByRole("button", { name: /^Analisar com IA$/ })[0]);
     options();
     choose("Período do export", "all");
+    selectConversation();
     fireEvent.click(await confirm());
     expect(button("Baixar .zip")).toBeTruthy();
     fireEvent.click(button("Copiar resumo"));
@@ -420,7 +428,7 @@ describe("export and conversation", () => {
     fireEvent.click(screen.getAllByRole("button", { name: /^Analisar com IA$/ })[0]);
     options();
     expect((within(exportDialog()).getByRole("combobox", { name: "Período do export" }) as HTMLSelectElement).value).toBe("compared");
-    await confirm();
+    expect(read).not.toHaveBeenCalled();
     expect(preview()).toContain("Dias comparados: 2026-01-02 e 2025-12-31");
     expect(preview()).toContain("| Input total | 500 |");
   });
@@ -435,6 +443,7 @@ describe("export and conversation", () => {
     options();
     expect(screen.getAllByRole("dialog")).toHaveLength(1);
     expect(within(exportDialog()).queryByRole("combobox", { name: "Período do export" })).toBeNull();
+    selectConversation();
     await confirm();
     expect(read.mock.calls[0][1]).toEqual([{ provider: "claude", account: "claude", id: "abcdefgh-1" }]);
     expect(preview()).toContain("Uma sessão, inteira");
@@ -476,6 +485,7 @@ describe("export and conversation", () => {
     fireEvent.click(screen.getByRole("button", { name: /^Analisar com IA$/ }));
     options();
     fireEvent.change(screen.getByRole("combobox", { name: "Período do export" }), { target: { value: "all" } });
+    fireEvent.click(within(exportDialog()).getByRole("checkbox", { name: "Incluir as conversas" }));
     expect(screen.getByRole("dialog").textContent).toContain("Selecione a pasta de novo em Fontes");
     expect(screen.getByRole("dialog").textContent).toContain("O export leva só as métricas");
     expect(preview()).toContain("Conversas não incluídas");

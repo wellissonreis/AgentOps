@@ -1,11 +1,11 @@
 // "Exportar para IA": preview, confirm, then copy or download. Nothing is sent.
 // The conversations live only in this component and go away when it closes.
 import { useEffect, useMemo, useRef, useState } from "react";
-import { defaultDays, ordered, preset, referenceDay, storedDays, storedIntervals } from "./compare";
+import { costContributions, defaultDays, ordered, preset, referenceDay, storedDays, storedIntervals } from "./compare";
 import { reselect, type Reader, type Selection } from "./conversation";
 import { bundle, bytes, type Bundle } from "./conversationExport";
 import { agg, dayKey, noFilters, periodRange, periods, type Data, type Period, type SessionInfo } from "./data";
-import { analysisRequest, exportMarkdown, largest, onDays, shortLabel, type ExportInput } from "./export";
+import { exportMarkdown, largest, onDays, shortLabel, type ExportInput } from "./export";
 import { n } from "./format";
 import { read, write } from "./local";
 import { useModal } from "./modal";
@@ -26,7 +26,7 @@ function compared(data: Data): NonNullable<ExportInput["only"]> {
   if (read<string>("cmpMode", "dia") === "periodos") {
     const i = ordered(storedIntervals() ?? preset("7d", referenceDay(data.lastDay)));
     return {
-      label: `Dias comparados: ${i.a1} a ${i.a2} e ${i.b1} a ${i.b2}`,
+      label: `Períodos A e B: ${i.a1} a ${i.a2} e ${i.b1} a ${i.b2}`,
       days: (d) => (d >= i.a1 && d <= i.a2) || (d >= i.b1 && d <= i.b2),
     };
   }
@@ -62,14 +62,15 @@ export function ExportDialog(props: Props) {
   const { data, result, period: shown, comparing, session, prices, ratings, projectLabel, selection, reader, close } = props;
   const button = useModal(close);
   const [period, setPeriod] = useState<Period | "compared">(comparing ? "compared" : shown);
-  const [include, setInclude] = useState(true);
+  const [include, setInclude] = useState(false);
+  const [selected, setSelected] = useState<string[]>([]);
   const [chars, setChars] = useState(20_000);
   const [total, setTotal] = useState(20);
   const [file, setFile] = useState(1);
   const [loaded, setLoaded] = useState<{ key: string; response?: ReadResponse; error?: string } | null>(null);
   const [confirmed, setConfirmed] = useState<Bundle | null>(null);
   const [status, setStatus] = useState("");
-  const [question, setQuestion] = useState(() => read("analysisQuestion", analysisRequest));
+  const [question, setQuestion] = useState(() => read("analysisQuestion", comparing && !session ? "Explique a variação de custo estimado em US$ considerando volume de atividade, mix de modelos e cache. Apresente evidências para cada conclusão e indique lacunas nos dados." : "Identifique pontos de crescimento de contexto e ajustes que vale testar. Apresente evidências para cada conclusão e indique lacunas nos dados."));
   const [editing, setEditing] = useState(false);
   const [attachment, setAttachment] = useState<{ blob: Blob; name: string; url: string } | null>(null);
   const preview = useRef<HTMLPreElement>(null);
@@ -85,7 +86,8 @@ export function ExportDialog(props: Props) {
   const sessions = largest(found.sessions);
   // A session without usage samples is not in the aggregation, but has its text.
   const infos = session ? [session] : sessions.map((s) => s.info);
-  const refs = include ? infos.map((s) => ({ provider: s.provider, account: s.account, id: s.id })) : [];
+  const selectedInfos = include ? infos.filter((s) => selected.includes(s.key)) : [];
+  const refs = selectedInfos.map((s) => ({ provider: s.provider, account: s.account, id: s.id }));
   const limits: Limits = { message_chars: chars, total_bytes: total * mb, tools: true, tool_names_only: true, main_only: true };
   const live = selection.sources.length > 0;
   const key = live && refs.length ? JSON.stringify([refs, limits]) : "";
@@ -111,7 +113,7 @@ export function ExportDialog(props: Props) {
     : !live
       ? reselect
       : !refs.length
-        ? "não há sessões no período e filtros."
+        ? ""
         : current?.error
           ? `falha ao ler (${current.error}). ${reselect}`
           : current && !response
@@ -130,13 +132,20 @@ export function ExportDialog(props: Props) {
     const firsts = new Map(sessions.map((s) => [s.info.key, s.first]));
     return bundle({
       summary,
-      heads: infos.map((s) => ({ key: s.key, project: shortLabel(projectLabel(s.project)), first: firsts.get(s.key) ?? null })),
+      heads: selectedInfos.map((s) => ({ key: s.key, project: shortLabel(projectLabel(s.project)), first: firsts.get(s.key) ?? null })),
       sessions: response.sessions,
       limits,
       fileLimit: file * mb,
     });
   }, [response, summary, file]);
   const text = out?.text ?? summary;
+  const cmpDays = storedDays() ?? defaultDays(data);
+  const cmpIntervals = read<string>("cmpMode", "dia") === "periodos"
+    ? ordered(storedIntervals() ?? preset("7d", referenceDay(data.lastDay)))
+    : { a1: cmpDays.a, a2: cmpDays.a, b1: cmpDays.b, b2: cmpDays.b };
+  const suggested = new Set(comparing && period === "compared" ? costContributions(data, cmpIntervals, filters, prices, 3).sessions.filter((s) => s.key !== "Demais" && s.delta !== 0).map((s) => s.key) : []);
+  const estimatedBytes = out?.size ?? bytes(text);
+  const dateLabel = session ? `Sessão inteira (${session.requests.map((r) => r.day).filter(Boolean).sort()[0] ?? "sem data"} a ${session.requests.map((r) => r.day).filter(Boolean).sort().at(-1) ?? "sem data"})` : only?.label ?? (range.from ? `${range.from} a ${range.to}` : `Todas as datas (${data.requests.map((r) => r.day).filter(Boolean).sort()[0] ?? "sem data"} a ${data.lastDay ?? "sem data"})`);
   useEffect(() => setStatus(""), [text, out]);
   const blocked = loading || (!!out && confirmed !== out);
   useEffect(() => { setAttachment(null); }, [text, out]);
@@ -203,6 +212,7 @@ export function ExportDialog(props: Props) {
           </div>
           <button ref={button} onClick={close}>Fechar</button>
         </div>
+        <p data-testid="export-scope">{dateLabel} · Projeto: {filters.project ? shortLabel(projectLabel(filters.project)) : "Todos"} · Modelo: {filters.model || "Todos"} · Conta: {filters.source || "Todas"} · {n(infos.length)} {infos.length === 1 ? "sessão" : "sessões"} · Métricas{out ? ` / conversas de ${n(out.sessions)} sessões` : ""} · {n(estimatedBytes)} bytes · ~{n(Math.ceil(estimatedBytes / 4))} tokens</p>
         <div className="ai-actions">
           <button className="primary" disabled={blocked} onClick={() => void openAssistant("claude")}>Claude</button>
           <button className="primary" disabled={blocked} onClick={() => void openAssistant("chatgpt")}>ChatGPT</button>
@@ -229,7 +239,7 @@ export function ExportDialog(props: Props) {
               <label>
                 Período do export
                 <select value={period} onChange={(e) => setPeriod(e.target.value as Period | "compared")}>
-                  {comparing && <option value="compared">Dias comparados</option>}
+                  {comparing && <option value="compared">{read<string>("cmpMode", "dia") === "periodos" ? "Períodos A e B" : "Dias comparados"}</option>}
                   {periods.map(([v, label]) => <option key={v} value={v}>{label}</option>)}
                 </select>
               </label>
@@ -250,6 +260,10 @@ export function ExportDialog(props: Props) {
                 serviço.
               </p>
             </div>
+            <fieldset><legend>Selecione as sessões</legend>
+              {infos.map((s) => <label className="root" key={s.key}><input type="checkbox" checked={selected.includes(s.key)} onChange={(e) => setSelected((previous) => e.target.checked ? [...previous, s.key] : previous.filter((key) => key !== s.key))} /> {s.key}{suggested.has(s.key) ? " · sugerida pela variação de custo estimado" : ""}</label>)}
+              {!infos.length && <p>Não há sessões no período e filtros.</p>}
+            </fieldset>
             <div className="filters">
               <Choice label="Por mensagem" value={chars} options={perMessage} format={(v) => `${n(v)} caracteres`} onChange={setChars} />
               <Choice label="Total" value={total} options={totalMb} format={(v) => `${v} MB`} onChange={setTotal} />

@@ -35,5 +35,5 @@ Atualize uma linha por ficha. Estados: TODO / DOING / BLOCKED / DONE / FAILED. E
 | CF-01 | DONE | Implementação direta | Codex gpt-6.1-terra low | Cloudflare Pages: _headers (CSP, no-store, wasm), Go pelo PATH; build limpo + npm 83/83 (TL) | — | — | 1 / 0 |
 | DEPLOY-02 | DONE | Implementação direta | Tech Lead (shell) | Azure desligado: workflow e staticwebapp.config.json removidos; deploy só na Cloudflare | — | — | 1 / 0 |
 | AO-20 | DONE | Prototype Driven | Codex gpt-6.1-terra medium (tmux worker) | Comparar A × B por custo: B em relação a A, custo/dia e /prompt, contribuição por modelo/sessão/token | ~3 | — | 1 / 0 |
-| AO-21 | DOING | TDD | Codex gpt-6.1-terra medium (tmux worker) | Analisar com IA: métricas por padrão, conversas opt-in por sessão, pergunta por origem | — | — | — |
-| AO-22 | TODO | Prototype Driven | Codex gpt-6.1-terra medium (tmux worker) | Navegação por custo nas abas (Visão, Consumo, Sessões, Avaliações, Projetos, Fontes, Ajustes) | — | — | — |
+| AO-21 | DONE | TDD | Codex gpt-6.1-terra medium (tmux worker) | Analisar com IA: métricas por padrão, conversas opt-in por sessão, pergunta por origem | ~3 | — | 1 / 0 |
+| AO-22 | DOING | Prototype Driven | Codex gpt-6.1-terra medium (tmux worker) | Navegação por custo nas abas (Visão, Consumo, Sessões, Avaliações, Projetos, Fontes, Ajustes) | — | — | — |
