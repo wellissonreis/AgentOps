@@ -201,7 +201,7 @@ describe("with data", () => {
     await go("#ajustes");
     fireEvent.change(screen.getByRole("spinbutton", { name: "Output de m1" }), { target: { value: "50000" } });
     await go("#visao");
-    expect(screen.getByText("US$ 1,00")).toBeTruthy();
+    expect(screen.getAllByText("US$ 1,00*").length).toBeGreaterThan(0);
   });
 
   it("stores nothing without opt-in; with it, hands the state back, restores and erases", async () => {

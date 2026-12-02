@@ -254,6 +254,8 @@ export interface Price {
   r?: number;
   w?: number;
   o?: number;
+  updatedAt?: string;
+  updatedDates?: Partial<Record<"i" | "r" | "w" | "o", string>>;
 }
 export type Prices = Record<string, Price>;
 
@@ -264,19 +266,20 @@ export interface Cost {
   partial: boolean;
 }
 
-function addCost(cost: Cost, r: Req, prices: Prices) {
+export function addCost(cost: Cost, r: Req, prices: Prices) {
   const p = prices[r.model];
-  if (!p || !(p.i || p.r || p.w || p.o)) {
+  if (!p || ![p.i, p.r, p.w, p.o].some((x) => x !== undefined)) {
     cost.partial = true;
     return;
   }
   let usd = 0;
   for (const [price, column] of [[p.i, T.uncached], [p.r, T.read], [p.w, T.write], [p.o, T.output]] as const) {
-    if (!price) continue;
+    if (price === undefined) { if ((r.v[column] ?? 0) > 0 || (r.v[column] === null && column !== T.write)) cost.partial = true; continue; }
     // A source without a cache write counter has no cache writes to charge.
     if (r.v[column] === null) cost.partial ||= column !== T.write;
     else usd += (price * r.v[column]!) / 1e6;
   }
+  if ((r.v[T.total] ?? 0) > (r.v[T.uncached] ?? 0) + (r.v[T.read] ?? 0) + (r.v[T.write] ?? 0)) cost.partial = true;
   cost.usd = (cost.usd ?? 0) + usd;
 }
 
@@ -303,6 +306,7 @@ export interface SessionAgg extends Counts {
 
 export interface Agg extends Counts {
   total: Sum;
+  requests: Req[];
   days: Map<string, Sum>;
   models: Map<string, Sum>;
   projects: Map<string, Sum & { sessions: Set<number> }>;
@@ -332,7 +336,7 @@ export function agg(data: Data, from: string | null, to: string | null, filters:
     (s) => (!filters.project || s.project === filters.project) && (!filters.source || s.source === filters.source),
   );
   const out: Agg = {
-    total: emptySum(), days: new Map(), models: new Map(), projects: new Map(), sources: new Map(), sessions: [],
+    total: emptySum(), requests: [], days: new Map(), models: new Map(), projects: new Map(), sources: new Map(), sessions: [],
     heat: Array.from({ length: 7 }, () => Array(24).fill(0)), peak: null, cost: { usd: null, partial: false },
     prompts: 0, toolCalls: 0, toolErrors: 0, compactions: 0,
   };
@@ -346,6 +350,7 @@ export function agg(data: Data, from: string | null, to: string | null, filters:
         cost: { usd: null, partial: false }, prompts: 0, toolCalls: 0, toolErrors: 0, compactions: 0 };
       sessions.set(r.session, s);
     }
+    out.requests.push(r);
     addTokens(out.total, r.v);
     addTokens(s.sum, r.v);
     if (r.day) addTokens(bucket(out.days, r.day, emptySum), r.v);
@@ -380,4 +385,25 @@ export function agg(data: Data, from: string | null, to: string | null, filters:
   for (const s of sessions.values()) s.model = [...s.models].sort((a, b) => b[1] - a[1])[0][0];
   out.sessions = [...sessions.values()];
   return out;
+}
+
+/** Custo estimado para um conjunto de requisições, mantendo dados parciais. */
+export function costOf(requests: Req[], prices: Prices): Cost {
+  const result: Cost = { usd: null, partial: false };
+  for (const r of requests) addCost(result, r, prices);
+  return result;
+}
+
+/** Cobertura por requisições completas e por tokens observados cobrados. */
+export function priceCoverage(requests: Req[], prices: Prices) {
+  let complete = 0, priced = 0, total = 0;
+  for (const r of requests) {
+    const p = prices[r.model];
+    const pairs = [[p?.i, T.uncached], [p?.r, T.read], [p?.w, T.write], [p?.o, T.output]] as const;
+    const result = costOf([r], prices);
+    if (result.usd !== null && !result.partial) complete++;
+    for (const [price, col] of pairs) { const v = r.v[col] ?? 0; total += v; if (price !== undefined) priced += v; }
+    total += Math.max(0, (r.v[T.total] ?? 0) - (r.v[T.uncached] ?? 0) - (r.v[T.read] ?? 0) - (r.v[T.write] ?? 0));
+  }
+  return { requests: requests.length ? complete / requests.length : null, tokens: total ? priced / total : null };
 }

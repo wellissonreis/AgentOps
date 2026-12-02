@@ -1,4 +1,4 @@
-import { dayKey } from "./data";
+import { dayKey, type Agg } from "./data";
 import { n } from "./format";
 import type { Result } from "./types";
 
@@ -26,14 +26,15 @@ export function Errors({ errors }: { errors: string[] }) {
   );
 }
 
-export function Coverage({ result }: { result: Result }) {
+export function Coverage({ result, selection }: { result: Result; selection?: Agg }) {
   const { report, detail } = result;
   const day = (ts?: string) => (ts ? dayKey(Date.parse(ts)) : "—");
   const quota = (provider: string, account: string) =>
     detail?.sessions.filter((s) => s.provider === provider && s.account === account && s.quota).at(-1)?.quota;
   return (
     <section className="panel">
-      <h2>Cobertura e lacunas</h2>
+      <h2>Cobertura e lacunas</h2><p>Cobertura registrada: todos os dados incluídos na análise, sem aplicar período ou filtros da página.</p>
+      {selection && <p>Cobertura do recorte atual: {n(selection.sessions.length)} sessões, {n(selection.total.n)} amostras de uso e {n(selection.total.v[0])} tokens de input. Arquivos e exclusões são contados por leitura, não por recorte.</p>}
       <ul aria-label="Cobertura">
         {report.coverage.map((c) => {
           const q = quota(c.provider, c.account);

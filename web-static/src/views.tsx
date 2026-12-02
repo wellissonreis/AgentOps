@@ -2,7 +2,7 @@
 // their own files.
 import { useState, type ReactNode } from "react";
 import { Bar, Bars, Heat, Legend, Meter } from "./charts";
-import { addDays, baseName, input, span, T, value, type Agg, type Data, type Filters, type Prices, type SessionAgg, type SessionInfo, type Sum } from "./data";
+import { addDays, baseName, costOf, input, priceCoverage, span, T, value, type Agg, type Data, type Filters, type Cost, type Prices, type SessionAgg, type SessionInfo, type Sum } from "./data";
 import { c, longDay, n, pct, shortDay, stampDay, usd, Value } from "./format";
 import { StoredData } from "./Instructions";
 import type { Rating, Ratings } from "./local";
@@ -90,14 +90,16 @@ export function SessionName({ s, projectLabel, ts }: { s: SessionInfo; projectLa
 }
 
 const byInput = <V extends Sum>(map: Map<string, V>) => [...map].sort((a, b) => input(b[1]) - input(a[1]));
-const cost = (a: Agg) => (a.cost.usd === null ? "—" : usd(a.cost.usd) + (a.cost.partial ? "*" : ""));
+export const costText = (v: Cost) => v.usd === null ? "defina preços" : usd(v.usd) + (v.partial ? "*" : "");
+const cost = (a: Agg) => costText(a.cost);
 
 export function Overview({ agg: a, open, projectLabel }: ViewProps) {
+  const [ranking, setRanking] = useState<"tokens" | "custo">("custo");
   if (!a.total.n) return <Empty />;
   const total = input(a.total);
   const rows = dayRows(a);
   const peak = rows.reduce((best, r) => (r.sum && input(r.sum) > (best?.sum ? input(best.sum) : -1) ? r : best), rows.find((r) => r.sum));
-  const sessions = [...a.sessions].sort((x, y) => input(y.sum) - input(x.sum));
+  const sessions = [...a.sessions].sort((x, y) => ranking === "tokens" ? input(y.sum) - input(x.sum) : (y.cost.usd ?? -1) - (x.cost.usd ?? -1));
   const projects = byInput(a.projects);
   const share = (x: number) => (total ? x / total : null);
   const read = value(a.total, T.read);
@@ -109,7 +111,7 @@ export function Overview({ agg: a, open, projectLabel }: ViewProps) {
       </h1>
       <p className="muted">
         {peak?.sum && `Pico em ${longDay(peak.key)}, com ${c(input(peak.sum))} (${pct(share(input(peak.sum)))} do total). `}
-        A maior sessão sozinha consumiu {pct(share(input(sessions[0].sum)))} do input.
+        A maior sessão sozinha consumiu {pct(share(Math.max(...sessions.map((s) => input(s.sum)))))} do input.
       </p>
       <div className="hero">
         <div className="read" data-total="input_total">
@@ -135,13 +137,13 @@ export function Overview({ agg: a, open, projectLabel }: ViewProps) {
       </div>
       <div className="grid two">
         <div className="panel">
-          <div className="head"><h2>Sessões que mais gastaram</h2><a href="#sessoes" className="small">Todas</a></div>
+          <div className="head"><h2>Sessões que mais gastaram</h2><select aria-label="Ranking de sessões" value={ranking} onChange={(e) => setRanking(e.target.value as "tokens" | "custo")}><option value="custo">US$ estimado</option><option value="tokens">Tokens</option></select><a href="#sessoes" className="small">Todas</a></div>
           <table>
             <tbody>
               {sessions.slice(0, 6).map((s) => (
                 <tr key={s.info.key}>
                   <td><button className="link" onClick={() => open(s.info.key)}><SessionName s={s.info} projectLabel={projectLabel} ts={s.first} /></button></td>
-                  <td className="num">{c(value(s.sum, T.total))}</td>
+                  <td className="num">{ranking === "tokens" ? c(value(s.sum, T.total)) : costText(s.cost)}</td>
                   <td className="num"><Score v={s.info.score.value} /></td>
                 </tr>
               ))}
@@ -217,6 +219,7 @@ const metrics = [
   ["input", "Input total"],
   ["output", "Output"],
   ["write", "Cache gravado"],
+  ["cost", "Custo estimado"],
 ] as const;
 const single = {
   input: { name: "Input total", tone: "s-read", column: T.total },
@@ -224,13 +227,23 @@ const single = {
   write: { name: "Cache gravado", tone: "s-write", column: T.write },
 };
 
-export function Usage({ agg: a }: ViewProps) {
+export function Usage({ agg: a, prices, data, open, projectLabel }: ViewProps) {
+  const [selectedDay, setSelectedDay] = useState<string | null>(null);
   const [metric, setMetric] = useState<(typeof metrics)[number][0]>("stack");
   if (!a.total.n) return <Empty />;
   const rows = dayRows(a);
+  const dailyCost = new Map<string, number[]>();
+  if (metric === "cost") for (const r of a.requests) {
+    if (!r.day) continue;
+    const values = dailyCost.get(r.day) ?? [0, 0, 0, 0];
+    const fields = ["i", "r", "w", "o"] as const;
+    series.forEach((x, i) => { values[i] += (r.v[x.column] ?? 0) * (prices[r.model]?.[fields[i]] ?? 0) / 1e6; });
+    dailyCost.set(r.day, values);
+  }
   const chart =
     metric === "stack"
       ? stacked(a)
+      : metric === "cost" ? { series, rows: rows.map((r) => ({ label: shortDay(r.key), title: longDay(r.key), values: dailyCost.get(r.key) ?? [0, 0, 0, 0] })) }
       : {
           series: [single[metric]],
           rows: rows.map((r) => ({ label: shortDay(r.key), title: longDay(r.key), values: [r.sum?.v[single[metric].column] ?? 0] })),
@@ -247,7 +260,9 @@ export function Usage({ agg: a }: ViewProps) {
           </div>
         </div>
         <Legend series={chart.series} />
-        <Bars label="Série diária" rows={chart.rows} series={chart.series} />
+        <Bars label="Série diária" rows={chart.rows} series={chart.series} onSelect={(i) => setSelectedDay(rows[i].key)} />
+        {metric === "cost" && <p className="muted">US$ estimados por tipo; valores parciais quando faltam preços ou dados. Selecione um dia para ver as sessões.</p>}
+        {selectedDay && <div><h3>Sessões em {longDay(selectedDay)}</h3>{a.sessions.filter(s => a.requests.some(r => r.day === selectedDay && data.sessions[r.session] === s.info)).map(s => <p key={s.info.key}><button className="link" onClick={() => open(s.info.key)}><SessionName s={s.info} projectLabel={projectLabel} ts={s.first} /></button> · custo estimado {costText(costOf(a.requests.filter(r => r.day === selectedDay && data.sessions[r.session] === s.info), prices))}</p>)}</div>}
       </div>
       <div className="panel">
         <h2>Por dia</h2>
@@ -271,6 +286,7 @@ export function Usage({ agg: a }: ViewProps) {
 }
 
 const orders = {
+  cost: ["Maior custo estimado", (s: SessionAgg) => -(s.cost.usd ?? -1)],
   input: ["Mais input", (s: SessionAgg) => -input(s.sum)],
   recent: ["Mais recentes", (s: SessionAgg) => -(s.first ?? 0)],
   score: ["Pior nota", (s: SessionAgg) => s.info.score.value],
@@ -310,7 +326,7 @@ export function Sessions({ agg: a, open, projectLabel }: ViewProps) {
             <thead>
               <tr>
                 <th>Sessão</th><th>Modelo</th><th className="num">Prompts</th><th className="num">Input total</th><th className="num">Output</th>
-                <th className="num">Cache</th><th className="num">Maior contexto</th><th className="num">Nota</th>
+                <th className="num">Custo estimado</th><th className="num">Cache</th><th className="num">Maior contexto</th><th className="num">Nota</th>
               </tr>
             </thead>
             <tbody>
@@ -324,12 +340,13 @@ export function Sessions({ agg: a, open, projectLabel }: ViewProps) {
                   <td className="num">{n(s.prompts)}</td>
                   <td className="num" data-field="input_total"><Value sum={s.sum} column={T.total} /></td>
                   <td className="num"><Value sum={s.sum} column={T.output} /></td>
+                  <td className="num">{costText(s.cost)}</td>
                   <td className="num">{pct(input(s.sum) && s.sum.v[T.read] !== null ? s.sum.v[T.read]! / input(s.sum) : null)}</td>
                   <td className="num">{c(s.peak)}</td>
                   <td className="num"><Score v={s.info.score.value} /></td>
                 </tr>
               ))}
-              {!list.length && <tr><td colSpan={8} className="empty">Nada encontrado.</td></tr>}
+              {!list.length && <tr><td colSpan={9} className="empty">Nada encontrado.</td></tr>}
             </tbody>
           </table>
         </div>
@@ -380,6 +397,8 @@ export function Rated({ agg: a, ratings, rate, open, projectLabel }: ViewProps) 
   const bad = perPrompt(rated.filter((s) => stars(s) <= 2));
   const average = (list: SessionAgg[], of: (s: SessionAgg) => number) => (list.length ? list.reduce((x, s) => x + of(s), 0) / list.length : null);
   const mine = average(rated, stars);
+  const categories = new Map<string, SessionAgg[]>();
+  for (const s of all) { const category = ratings[s.info.key]?.tag; if (category && stars(s)) categories.set(category, [...(categories.get(category) ?? []), s]); }
   const list = (view === "alerts" ? alerts : view === "pending" ? all.filter((s) => !stars(s)) : [...all]).sort(
     (x, y) => x.info.score.value - y.info.score.value || input(y.sum) - input(x.sum),
   );
@@ -408,6 +427,10 @@ export function Rated({ agg: a, ratings, rate, open, projectLabel }: ViewProps) 
             : "Avalie algumas sessões boas e ruins para comparar o gasto por prompt entre elas."}
         </p>
       </div>
+      <div className="panel"><h2>Custo estimado por categoria</h2><p className="muted">Compare tarefas com a mesma etiqueta; são necessárias ao menos 3 avaliações por categoria. * indica custo parcial.</p>
+        {[...categories].map(([tag, items]) => <p key={tag}><b>{tag}</b>: {items.length < 3 ? `${items.length} avaliações; mínimo 3` : items.map(s => `${s.info.id.slice(0, 8)}: ${costText(s.cost)}`).join(" · ")}</p>)}
+        {!categories.size && <p>Defina uma etiqueta e avalie pelo menos 3 sessões da mesma categoria.</p>}
+      </div>
       <div className="seg" role="group" aria-label="Mostrar">
         {views.map(([k, label]) => <button key={k} aria-pressed={view === k} onClick={() => setView(k)}>{label}</button>)}
       </div>
@@ -432,18 +455,18 @@ export function Rated({ agg: a, ratings, rate, open, projectLabel }: ViewProps) 
   );
 }
 
-export function Projects({ agg: a, filterProject, projectLabel }: ViewProps) {
+export function Projects({ agg: a, data, prices, filterProject, projectLabel }: ViewProps) {
   if (!a.projects.size) return <Empty />;
   const total = input(a.total);
   return (
     <>
       <h1>{a.projects.size} {a.projects.size === 1 ? "projeto" : "projetos"} no período</h1>
-      <p className="muted">Clique num projeto para filtrar todas as abas por ele.</p>
+      <p className="muted">Clique num projeto para filtrar todas as abas por ele. O percentual de tokens usa o input total do recorte atual; a participação de custo usa o custo estimado disponível no recorte atual, inclusive quando parcial.</p>
       <div className="panel">
         <Table
           title="Projetos"
           heading="Projeto"
-          extra="Sessões · %"
+          extra="Sessões · % do input · custo estimado · % do custo · custo estimado/sessão"
           rows={byInput(a.projects).map(([p, v]) => ({
             id: p,
             name: (
@@ -453,7 +476,7 @@ export function Projects({ agg: a, filterProject, projectLabel }: ViewProps) {
               </>
             ),
             sum: v,
-            extra: `${n(v.sessions.size)} · ${pct(total ? input(v) / total : null)}`,
+            extra: (() => { const pc = costOf(a.requests.filter(r => data.sessions[r.session].project === p), prices); return `${n(v.sessions.size)} · ${pct(total ? input(v) / total : null)} · ${costText(pc)} · ${pct(a.cost.usd && pc.usd !== null ? pc.usd / a.cost.usd : null)} · ${costText({ usd: pc.usd === null ? null : pc.usd / v.sessions.size, partial: pc.partial })}`; })(),
             onClick: () => filterProject(p),
           }))}
         />
@@ -464,7 +487,7 @@ export function Projects({ agg: a, filterProject, projectLabel }: ViewProps) {
 
 const priceColumns = [["i", "Input sem cache"], ["r", "Cache lido"], ["w", "Cache gravado"], ["o", "Output"]] as const;
 
-export function Settings({ data, prices, setPrices, erase }: ViewProps) {
+export function Settings({ data, agg: a, prices, setPrices, erase }: ViewProps) {
   return (
     <>
       <h1>Ajustes</h1>
@@ -474,21 +497,23 @@ export function Settings({ data, prices, setPrices, erase }: ViewProps) {
           Em US$ por milhão de tokens, pela tabela do seu plano ou da API. Em branco, o custo não é calculado. “*” no custo: há requisições sem
           preço ou sem o campo.
         </p>
+        <p className="muted">Estimativa com tarifas manuais fixas; faixas de contexto e duração de cache (5 min / 1 h) não são identificadas nos dados disponíveis. Cache gravado ausente é aproximado como zero. Cobertura do recorte: {pct(priceCoverage(a.requests, prices).requests)} das requisições completas e {pct(priceCoverage(a.requests, prices).tokens)} dos tokens observados com preço.</p>
         <div className="scroll">
           <table aria-label="Preços">
             <thead>
-              <tr><th>Modelo</th>{priceColumns.map(([k, label]) => <th key={k} className="num">{label}</th>)}</tr>
+              <tr><th>Modelo / fonte / vigência</th>{priceColumns.map(([k, label]) => <th key={k} className="num">{label}</th>)}</tr>
             </thead>
             <tbody>
               {data.models.map((m) => (
                 <tr key={m}>
-                  <th scope="row">{m}</th>
+                  <th scope="row">{m}<div className="muted small">Manual · {prices[m]?.updatedAt ? `preenchido em ${new Date(prices[m].updatedAt!).toLocaleDateString("pt-BR")}` : "vigência não registrada"}<br />Cobertura no recorte: {pct(priceCoverage(a.requests.filter(r => r.model === m), prices).requests)} das requisições · {pct(priceCoverage(a.requests.filter(r => r.model === m), prices).tokens)} dos tokens</div></th>
                   {priceColumns.map(([k, label]) => (
                     <td key={k} className="num">
                       <input
                         type="number" min="0" step="0.01" aria-label={`${label} de ${m}`} value={prices[m]?.[k] ?? ""}
-                        onChange={(e) => setPrices({ ...prices, [m]: { ...prices[m], [k]: e.target.value === "" ? undefined : Math.max(0, Number(e.target.value)) } })}
+                        onChange={(e) => setPrices({ ...prices, [m]: { ...prices[m], [k]: e.target.value === "" ? undefined : Math.max(0, Number(e.target.value)), updatedDates: { ...prices[m]?.updatedDates, [k]: new Date().toISOString() } } })}
                       />
+                      <div className="muted small">Manual · {prices[m]?.updatedDates?.[k] ? `preenchido em ${new Date(prices[m].updatedDates![k]!).toLocaleDateString("pt-BR")}` : "vigência não registrada"}</div>
                     </td>
                   ))}
                 </tr>

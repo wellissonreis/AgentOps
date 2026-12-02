@@ -3,7 +3,7 @@
 process.env.TZ = "America/Sao_Paulo";
 import { describe, expect, it } from "vitest";
 import { aligned, breakdown, change, dayDetail, dayHeadline, dayRows, defaultDays, headline, indicators, ordered, preset, referenceDay, summary, swap, validDay } from "./compare";
-import { addDays, agg, buildData, noFilters, periodRange, projectOf, span, T, value } from "./data";
+import { addDays, agg, buildData, costOf, priceCoverage, noFilters, periodRange, projectOf, span, T, value } from "./data";
 import type { Detail } from "./types";
 
 // SYNTHETIC detail: three sessions over four local days.
@@ -270,5 +270,23 @@ describe("comparação de custos", () => {
     expect(s.costDaily).toBeCloseTo(s.cost! / 7);
     expect(summary(agg(data, days[3], days[3], noFilters, { m1: { i: 1 } }), days[3], days[3]).costPrompt).toBeNull();
     expect(summary(agg(data, days[0], days[0]), days[0], days[0]).costDaily).toBeNull();
+  });
+});
+
+
+describe("cobertura de custo estimado", () => {
+  it("reconcilia sessões com o total e marca preços incompletos", () => {
+    const prices = { m1: { i: 2, r: 1, w: 3, o: 4 }, m2: { i: 5, r: 2, w: 3, o: 4 } };
+    const a = agg(data, null, null, noFilters, prices);
+    expect(a.sessions.reduce((n, s) => n + (s.cost.usd ?? 0), 0)).toBeCloseTo(a.cost.usd!, 12);
+    expect(costOf(a.requests, prices)).toEqual(a.cost);
+    expect(costOf(a.requests, { m1: { o: 4 } }).partial).toBe(true);
+  });
+  it("usa denominadores observados e trata ausência e tarifa zero", () => {
+    expect(priceCoverage([], {})).toEqual({ requests: null, tokens: null });
+    const r = { session: 0, ts: null, day: null, model: "m", side: false, v: [100, 60, 40, 0, 20, 0] };
+    expect(priceCoverage([r], { m: { i: 0, r: 2 } })).toEqual({ requests: 0, tokens: 100 / 120 });
+    expect(costOf([r], { m: { i: 0, r: 2, w: 0, o: 0 } })).toEqual({ usd: 0.00008, partial: false });
+    expect(costOf([r], {}).usd).toBeNull();
   });
 });

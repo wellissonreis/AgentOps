@@ -114,10 +114,10 @@ secao_workers() {
   local painel pid cmd cwd cpid args ficha brief tempo achou=0 a headless tipo modelo
   secao "WORKERS"
   while IFS=$'\t' read -r painel pid cmd cwd; do
-    case "$cmd" in claude|codex|node) ;; *) continue ;; esac
+    case "$cmd" in claude|codex|node|sh|bash|zsh) ;; *) continue ;; esac
     [ "$cwd" = "$RAIZ" ] || [[ "$cwd" == "$RAIZ"/* ]] || continue
     ficha="" headless=0 args="" tempo="—" tipo="$cmd" modelo="" proximo=0
-    if [ "$cmd" = node ] || [ "$cmd" = codex ]; then
+    if [ "$cmd" = node ] || [ "$cmd" = codex ] || [ "$cmd" = sh ] || [ "$cmd" = bash ] || [ "$cmd" = zsh ]; then
       cpid="$(pid_codex "$pid")" || continue
       args="$(tr "\0" " " <"/proc/$cpid/cmdline" 2>/dev/null || true)"
       tipo=codex
@@ -130,7 +130,7 @@ secao_workers() {
       done 2>/dev/null <"/proc/$cpid/cmdline" || true
     fi
     if [ "$tipo" = codex ]; then
-      ficha="$(brief_pendente)"
+      if [[ "$args" =~ ID:?\ +([A-Z][A-Za-z0-9._-]*[A-Za-z0-9]) ]]; then ficha="${BASH_REMATCH[1]}"; else ficha="$(brief_pendente)"; fi
       if [[ "$args" =~ (^|[[:space:]])(-m|--model)[[:space:]=]+([^[:space:]]+) ]]; then modelo=" ${BASH_REMATCH[3]}"; fi
     elif [[ "$args" =~ ID:\ *([A-Z][A-Za-z0-9._-]*[A-Za-z0-9]) ]]; then
       ficha="${BASH_REMATCH[1]}"

@@ -2,10 +2,10 @@ import { useState } from "react";
 import { Bar, Line } from "./charts";
 import { Conversation } from "./Conversation";
 import type { Reader, Selection } from "./conversation";
-import { agg, input, kinds, T, type SessionInfo } from "./data";
-import { c, n, pct, time, usd, Value } from "./format";
+import { agg, costOf, input, kinds, T, type SessionInfo } from "./data";
+import { c, n, pct, time, Value } from "./format";
 import { useModal } from "./modal";
-import { Flags, SessionName, Stars, Strip, type ViewProps } from "./views";
+import { costText, Flags, SessionName, Stars, Strip, type ViewProps } from "./views";
 
 const tags = ["Resolveu de primeira", "Precisou de retrabalho", "Perdeu o rumo", "Exploração"];
 
@@ -53,9 +53,14 @@ export function SessionDialog({ data, session, prices, ratings, rate, close, pro
                 <Strip k="Prompts" v={n(whole.prompts)} s={`${c(session.score.perPrompt)} por prompt`} />
                 <Strip k="Compactações" v={n(whole.compactions)} />
                 {s.first !== null && <Strip k="Duração" v={duration(s.last! - s.first)} s={`${time(s.first)} a ${time(s.last!)}`} />}
-                {s.cost.usd !== null && <Strip k="Custo estimado" v={usd(s.cost.usd) + (s.cost.partial ? "*" : "")} />}
+                <Strip k="Custo estimado" v={costText(s.cost)} />
               </div>
             )}
+            <div className="panel"><h3>Composição do custo estimado</h3>
+              {[...session.models].map(m => <p key={m}>{m}: {costText(costOf(session.requests.filter(r => r.model === m), prices))}</p>)}
+              <p>Sem marca de subagente (aproximado como principal): {costText(costOf(session.requests.filter(r => !r.side), prices))}</p>
+              {session.requests.some(r => r.side) ? <p>Subagente/sidechain: {costText(costOf(session.requests.filter(r => r.side), prices))}</p> : <p>Não há atribuição a subagentes/sidechain registrada nos dados.</p>}
+            </div>
             <h3>Alertas</h3>
             <Flags s={session} />
             <div className="panel">
@@ -102,6 +107,12 @@ export function SessionDialog({ data, session, prices, ratings, rate, close, pro
                     <option value="">—</option>
                     {tags.map((t) => <option key={t}>{t}</option>)}
                   </select>
+                </label>
+                <label className="field">Resultado da tarefa
+                  <select value={rating.result ?? ""} onChange={e => rate(session.key, { result: e.target.value })}><option value="">Não informado</option><option value="concluida">Concluída</option><option value="parcial">Parcial</option><option value="falhou">Falhou</option></select>
+                </label>
+                <label className="field">Retrabalho
+                  <select value={rating.rework ?? ""} onChange={e => rate(session.key, { rework: e.target.value })}><option value="">Não informado</option><option value="sim">Sim</option><option value="nao">Não</option></select>
                 </label>
                 <label className="field">
                   Nota pessoal

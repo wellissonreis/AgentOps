@@ -31,5 +31,7 @@ export interface Rating {
   v?: number;
   tag?: string;
   note?: string;
+  result?: string;
+  rework?: string;
 }
 export type Ratings = Record<string, Rating>;

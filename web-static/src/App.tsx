@@ -278,7 +278,7 @@ export function App({ analyze, reader = noReader }: { analyze: Analyze; reader?:
             onResult={onResult}
             onSaved={onSaved}
           />
-          {shown && <Coverage result={shown.result} />}
+          {shown && <Coverage result={shown.result} selection={view?.agg} />}
           {remembered && !available && (
             <p><button onClick={() => void erase()}>Apagar dados lembrados</button></p>
           )}

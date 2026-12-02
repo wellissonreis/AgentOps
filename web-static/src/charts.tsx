@@ -71,9 +71,10 @@ interface BarsProps {
   /** Series side by side instead of stacked. */
   grouped?: boolean;
   height?: number;
+  onSelect?: (index: number) => void;
 }
 
-export function Bars({ label, rows, series, grouped, height = 280 }: BarsProps) {
+export function Bars({ label, rows, series, grouped, height = 280, onSelect }: BarsProps) {
   const [ref, width] = useWidth();
   const [tip, setTip] = useState<Tip | null>(null);
   const ih = height - pad.top - pad.bottom;
@@ -98,7 +99,7 @@ export function Bars({ label, rows, series, grouped, height = 280 }: BarsProps) 
               })}
               {i % every === 0 && <text x={x + bw / 2} y={height - 7} textAnchor="middle">{r.label}</text>}
               <rect
-                className="hit" data-i={i} x={x} y={pad.top} width={bw} height={ih}
+                className="hit" data-i={i} role={onSelect ? "button" : undefined} tabIndex={onSelect ? 0 : undefined} aria-label={onSelect ? r.title : undefined} onClick={() => onSelect?.(i)} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onSelect?.(i); } }} x={x} y={pad.top} width={bw} height={ih}
                 onMouseMove={(e) =>
                   setTip({
                     x: e.clientX, y: e.clientY,
