@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { costContributions, defaultDays, ordered, preset, referenceDay, storedDays, storedIntervals } from "./compare";
 import { reselect, type Reader, type Selection } from "./conversation";
 import { bundle, bytes, type Bundle } from "./conversationExport";
-import { agg, dayKey, noFilters, periodRange, periods, type Data, type Period, type SessionInfo } from "./data";
+import { addDays, agg, dayKey, noFilters, periodRange, periods, type Data, type Period, type SessionInfo } from "./data";
 import { exportMarkdown, largest, onDays, shortLabel, type ExportInput } from "./export";
 import { n } from "./format";
 import { read, write } from "./local";
@@ -61,7 +61,7 @@ function Choice({ label, value, options, format, onChange }: { label: string; va
 export function ExportDialog(props: Props) {
   const { data, result, period: shown, comparing, session, prices, ratings, projectLabel, selection, reader, close } = props;
   const button = useModal(close);
-  const [period, setPeriod] = useState<Period | "compared">(comparing ? "compared" : shown);
+  const [period, setPeriod] = useState<Period | "compared" | "today" | "custom">(comparing ? "compared" : shown);
   const [include, setInclude] = useState(false);
   const [selected, setSelected] = useState<string[]>([]);
   const [chars, setChars] = useState(20_000);
@@ -75,17 +75,27 @@ export function ExportDialog(props: Props) {
   const [attachment, setAttachment] = useState<{ blob: Blob; name: string; url: string } | null>(null);
   const preview = useRef<HTMLPreElement>(null);
   const [now] = useState(() => new Date());
+  const [from, setFrom] = useState(() => addDays(dayKey(now), -6));
+  const [to, setTo] = useState(() => dayKey(now));
+  const allRef = useRef<HTMLInputElement>(null);
+  const invalidRange = !session && period === "custom" && (!from || !to || from > to);
 
   const index = session ? data.sessions.indexOf(session) : -1;
   const scope: Data = session ? { ...data, requests: session.requests, events: data.events.filter((e) => e.session === index) } : data;
   const filters = session ? noFilters : props.filters;
-  const only = session ? { label: "Uma sessão, inteira" } : period === "compared" ? compared(data) : undefined;
-  const chosen: Period = session || period === "compared" ? "all" : period;
+  const only = session ? { label: "Uma sessão, inteira" } : period === "compared" ? compared(data)
+    : period === "today" || period === "custom" ? {
+      label: period === "today" ? `Hoje: ${dayKey(now)}` : `Personalizado: ${from} a ${to}`,
+      days: (d: string) => !invalidRange && (period === "today" ? d === dayKey(now) : d >= from && d <= to),
+    } : undefined;
+  const chosen: Period = session || period === "compared" || period === "today" || period === "custom" ? "all" : period;
   const range = periodRange(chosen, now);
   const found = agg(only?.days ? onDays(scope, only.days) : scope, range.from, range.to, filters, prices);
   const sessions = largest(found.sessions);
   // A session without usage samples is not in the aggregation, but has its text.
   const infos = session ? [session] : sessions.map((s) => s.info);
+  const selectedCount = infos.filter((s) => selected.includes(s.key)).length;
+  useEffect(() => { if (allRef.current) allRef.current.indeterminate = selectedCount > 0 && selectedCount < infos.length; });
   const selectedInfos = include ? infos.filter((s) => selected.includes(s.key)) : [];
   const refs = selectedInfos.map((s) => ({ provider: s.provider, account: s.account, id: s.id }));
   const limits: Limits = { message_chars: chars, total_bytes: total * mb, tools: true, tool_names_only: true, main_only: true };
@@ -147,7 +157,7 @@ export function ExportDialog(props: Props) {
   const estimatedBytes = out?.size ?? bytes(text);
   const dateLabel = session ? `Sessão inteira (${session.requests.map((r) => r.day).filter(Boolean).sort()[0] ?? "sem data"} a ${session.requests.map((r) => r.day).filter(Boolean).sort().at(-1) ?? "sem data"})` : only?.label ?? (range.from ? `${range.from} a ${range.to}` : `Todas as datas (${data.requests.map((r) => r.day).filter(Boolean).sort()[0] ?? "sem data"} a ${data.lastDay ?? "sem data"})`);
   useEffect(() => setStatus(""), [text, out]);
-  const blocked = loading || (!!out && confirmed !== out);
+  const blocked = invalidRange || loading || (!!out && confirmed !== out);
   useEffect(() => { setAttachment(null); }, [text, out]);
   useEffect(() => () => { if (attachment) URL.revokeObjectURL(attachment.url); }, [attachment]);
 
@@ -238,12 +248,19 @@ export function ExportDialog(props: Props) {
             <div className="filters">
               <label>
                 Período do export
-                <select value={period} onChange={(e) => setPeriod(e.target.value as Period | "compared")}>
+                <select value={period} onChange={(e) => setPeriod(e.target.value as Period | "compared" | "today" | "custom")}>
                   {comparing && <option value="compared">{read<string>("cmpMode", "dia") === "periodos" ? "Períodos A e B" : "Dias comparados"}</option>}
+                  <option value="today">Hoje</option>
                   {periods.map(([v, label]) => <option key={v} value={v}>{label}</option>)}
+                  <option value="custom">Personalizado</option>
                 </select>
               </label>
+              {period === "custom" && <>
+                <label>De<input type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></label>
+                <label>Até<input type="date" value={to} onChange={(e) => setTo(e.target.value)} /></label>
+              </>}
             </div>
+            {invalidRange && <p role="alert" className="error">Informe datas válidas: De deve ser anterior ou igual a Até.</p>}
             <p className="muted small">Os filtros de projeto, modelo e conta da página também valem.</p>
           </>
         )}
@@ -261,6 +278,7 @@ export function ExportDialog(props: Props) {
               </p>
             </div>
             <fieldset><legend>Selecione as sessões</legend>
+              <label className="root"><input ref={allRef} type="checkbox" checked={infos.length > 0 && selectedCount === infos.length} disabled={!infos.length} onChange={(e) => setSelected((previous) => e.target.checked ? [...new Set([...previous, ...infos.map((s) => s.key)])] : previous.filter((key) => !infos.some((s) => s.key === key)))} /> Selecionar todas</label>
               {infos.map((s) => <label className="root" key={s.key}><input type="checkbox" checked={selected.includes(s.key)} onChange={(e) => setSelected((previous) => e.target.checked ? [...previous, s.key] : previous.filter((key) => key !== s.key))} /> {s.key}{suggested.has(s.key) ? " · sugerida pela variação de custo estimado" : ""}</label>)}
               {!infos.length && <p>Não há sessões no período e filtros.</p>}
             </fieldset>

@@ -536,8 +536,7 @@ try {
   await dialog2.getByRole("combobox", { name: "Período do export" }).selectOption("all");
   assert.equal(await include.isChecked(), false, "metrics only by default");
   await include.check();
-  const picks = dialog2.getByRole("group", { name: "Selecione as sessões" }).getByRole("checkbox");
-  for (const box of await picks.all()) await box.check();
+  await dialog2.getByRole("checkbox", { name: "Selecionar todas" }).check();
   await dialog2.getByText("sai no arquivo").waitFor();
   await estimate.waitFor();
   assert.match(await estimate.innerText(), /sessões com conversa.*tamanho estimado.*\.zip com \d+ arquivos/s);
@@ -624,7 +623,7 @@ try {
   await button("Analisar com IA").click();
   await dialog2.getByText("Mais opções").click();
   await include.check();
-  await dialog2.getByRole("group", { name: "Selecione as sessões" }).getByRole("checkbox").check();
+  await dialog2.getByRole("checkbox", { name: "Selecionar todas" }).check();
   await estimate.waitFor();
   assert.match(await estimate.innerText(), /1 sessão com conversa, de 1 .*um arquivo \.md/s);
   await confirmBox.check();

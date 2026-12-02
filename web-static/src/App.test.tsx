@@ -323,8 +323,8 @@ describe("export and conversation", () => {
   const preview = () => screen.getByLabelText("Prévia do Markdown").textContent!;
   const stored = async () => JSON.stringify([await load(), Array.from((await loadState()) ?? []), { ...localStorage }, { ...sessionStorage }]);
 
-  async function opened(read: ReturnType<typeof reader>) {
-    render(<App analyze={ok(result, new Uint8Array([1]))} reader={read} />);
+  async function opened(read: ReturnType<typeof reader>, fixture = result) {
+    render(<App analyze={ok(fixture, new Uint8Array([1]))} reader={read} />);
     pick(".claude/projects/-r-app/abcdefgh-1.jsonl");
     await screen.findByRole("checkbox", { name: "/r/app" });
     fireEvent.click(screen.getByRole("checkbox", { name: "Lembrar neste navegador" }));
@@ -341,6 +341,48 @@ describe("export and conversation", () => {
   };
   const confirm = () => within(exportDialog()).findByRole("checkbox", { name: /Confirmo/ });
   const choose = (name: string, value: string) => fireEvent.change(within(exportDialog()).getByRole("combobox", { name }), { target: { value } });
+
+  it("filters today and a custom interval, and blocks invalid dates", async () => {
+    const today = new Date();
+    const yesterday = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 1, 12);
+    const key = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+    const fixture: Result = { ...result, detail: { ...result.detail!, requests: result.detail!.requests.map((r, i) => [r[0], i ? today.getTime() : yesterday.getTime(), ...r.slice(2)] as typeof r) } };
+    await opened(reader(), fixture);
+    fireEvent.click(screen.getAllByRole("button", { name: /^Analisar com IA$/ })[0]);
+    options();
+    choose("Período do export", "today");
+    expect(preview()).toContain("| Input total | 500 |");
+    choose("Período do export", "custom");
+    const from = within(exportDialog()).getByLabelText("De") as HTMLInputElement;
+    const to = within(exportDialog()).getByLabelText("Até") as HTMLInputElement;
+    const sixDaysAgo = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 6);
+    expect([from.value, to.value]).toEqual([key(sixDaysAgo), key(today)]);
+    fireEvent.change(from, { target: { value: key(yesterday) } });
+    fireEvent.change(to, { target: { value: key(yesterday) } });
+    expect(preview()).toContain("| Input total | 1.000 |");
+    fireEvent.change(from, { target: { value: key(today) } });
+    expect(within(exportDialog()).getByRole("alert").textContent).toContain("De deve ser anterior ou igual a Até");
+    expect(button("Copiar").disabled).toBe(true);
+    expect(button("Claude").disabled).toBe(true);
+  });
+
+  it("selects and clears all listed sessions, including the partial state", async () => {
+    const fixture: Result = { ...result, detail: { ...result.detail!, sessions: [...result.detail!.sessions, { ...result.detail!.sessions[0], id: "second" }], requests: [...result.detail!.requests, [1, at(2), 0, 0, 100, 50, 50, null, 10, null]] } };
+    await opened(reader(), fixture);
+    fireEvent.click(screen.getAllByRole("button", { name: /^Analisar com IA$/ })[0]);
+    options();
+    choose("Período do export", "all");
+    fireEvent.click(within(exportDialog()).getByRole("checkbox", { name: "Incluir as conversas" }));
+    const all = within(exportDialog()).getByRole("checkbox", { name: "Selecionar todas" }) as HTMLInputElement;
+    const first = within(exportDialog()).getByRole("checkbox", { name: /claude\/claude\/abcdefgh-1/ }) as HTMLInputElement;
+    const second = within(exportDialog()).getByRole("checkbox", { name: /claude\/claude\/second/ }) as HTMLInputElement;
+    fireEvent.click(first);
+    expect(all.indeterminate).toBe(true);
+    fireEvent.click(all);
+    expect([first.checked, second.checked, all.checked, all.indeterminate]).toEqual([true, true, true, false]);
+    fireEvent.click(all);
+    expect([first.checked, second.checked, all.checked]).toEqual([false, false, false]);
+  });
 
   it("opens with metrics only, then exports explicitly selected conversations after confirmation", async () => {
     const read = reader();
