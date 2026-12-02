@@ -1,7 +1,7 @@
 import { Fragment, useState } from "react";
 import { Bars, Swatch } from "./charts";
 import {
-  aligned, breakdown, change, costChange, costContributions, dayDetail, dayNames, dayPeriods, dayRows, defaultDays, indicators, missing,
+  comparisonHeadline, aligned, breakdown, change, costChange, costContributions, dayDetail, dayNames, dayPeriods, dayRows, defaultDays, indicators, missing,
   intervalLabel, ordered, preset, presets, referenceDay, storedDays, storedIntervals, summary, swap, validDay,
   type Change, type DayPeriod, type Days, type Intervals, type Summary,
 } from "./compare";
@@ -170,7 +170,7 @@ function ByDay({ data, filters, prices }: ViewProps) {
   );
   return (
     <>
-      <h1>Comparação: B em relação a A</h1>
+      <h1>{comparisonHeadline(A, B, { a1: days.a, a2: days.a, b1: days.b, b2: days.b }, true, [a.cost.partial, b.cost.partial])}</h1>
       <p data-testid="detail">{dayDetail(days, A, B)}</p>
       <p className="muted small">Os filtros de projeto, modelo e conta valem aqui.</p>
       <div className="versus">
@@ -233,7 +233,7 @@ function ByPeriod({ data, filters, prices, projectLabel }: ViewProps) {
   const tables = [["models", "Por modelo", "Modelo"], ["projects", "Por projeto", "Projeto"]] as const;
   return (
     <>
-      <h1>Comparação: B em relação a A</h1>
+      <h1>{comparisonHeadline(A, B, i, false, [a.cost.partial, b.cost.partial])}</h1>
       <p className="muted">
         A: {range(i.a1, i.a2)} ({plural(A.days)}) · B: {range(i.b1, i.b2)} ({plural(B.days)}). Os filtros de projeto, modelo e conta valem aqui.
       </p>

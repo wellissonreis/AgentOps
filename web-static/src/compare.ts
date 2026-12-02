@@ -1,6 +1,6 @@
 // Two local days, or two ranges of them, side by side.
 import { addDays, agg, dayKey, input, parseDay, span, T, value, type Agg, type Data, type Filters, type Prices } from "./data";
-import { c, pct, shortDay } from "./format";
+import { c, pct, shortDay, usd } from "./format";
 import { read } from "./local";
 
 export interface Intervals {
@@ -162,6 +162,28 @@ export function headline(a: Summary, b: Summary, i: Intervals) {
   const diff = ((b.daily - a.daily) / a.daily) * 100;
   if (Math.abs(diff) < 0.05) return `${first} você gastou o mesmo input por dia que ${previous}.`;
   return `${first} você gastou ${decimal(Math.abs(diff))}% ${diff > 0 ? "a mais" : "a menos"} de input por dia que ${previous}.`;
+}
+
+/** B relative to A, using estimated cost or input when prices are missing. */
+export function comparisonHeadline(a: Summary, b: Summary, i: Intervals, day: boolean, partial: [boolean, boolean]) {
+  const names = dayNames({ a: i.a1, b: i.b1 });
+  const date = (from: string, to: string, first: boolean, name: string) => from === to
+    ? `${first ? "Em" : "em"} ${name}`
+    : `${first ? "De" : "de"} ${shortDay(from)} a ${shortDay(to)}`;
+  const first = date(i.b1, i.b2, true, names[1]);
+  const previous = date(i.a1, i.a2, false, names[0]);
+  const priced = day ? a.cost !== null && b.cost !== null : a.costDaily !== null && b.costDaily !== null;
+  const av = priced ? (day ? a.cost : a.costDaily) : (day ? a.total : a.daily);
+  const bv = priced ? (day ? b.cost : b.costDaily) : (day ? b.total : b.daily);
+  const metric = `${priced ? "custo estimado" : "input"}${day ? "" : " por dia"}`;
+  const note = priced ? "" : " Defina preços.";
+  if (av === null || bv === null) return `${first} o ${metric} não foi informado; comparação ${previous} indisponível.${note}`;
+  const fmt = (v: number, part: boolean) => priced ? `${usd(v)}${part ? "*" : ""}` : c(v);
+  const values = `(${fmt(av, partial[0])} → ${fmt(bv, partial[1])})`;
+  if (av === 0) return `${first} o ${metric} em relação a ${previous}: sem base em A ${values}.${note}`;
+  const diff = (bv - av) / av * 100;
+  const result = Math.abs(diff) < 0.05 ? "igual" : `${decimal(Math.abs(diff))}% ${diff > 0 ? "maior" : "menor"}`;
+  return `${first} o ${metric} foi ${result} que ${previous} ${values}.${note}`;
 }
 
 /** Input total of A and B by model or project; the largest first. */

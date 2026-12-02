@@ -284,8 +284,15 @@ try {
   }
   await sameDays(previous, last);
   const dm = (k) => `${k.slice(8)}/${k.slice(5, 7)}`;
+  const compact = (v) => new Intl.NumberFormat("pt-BR", { notation: "compact", maximumFractionDigits: 1 }).format(v);
+  const comparison = (a, b) => {
+    if (a === 0) return "sem base em A";
+    const diff = (b - a) / a * 100;
+    return Math.abs(diff) < 0.05 ? "igual" : `${Math.abs(diff).toLocaleString("pt-BR", { maximumFractionDigits: 1 })}% ${diff > 0 ? "maior" : "menor"}`;
+  };
+  const dayA = nativeDay(previous, "input_total"), dayB = nativeDay(last, "input_total");
   const phrase = await page.getByRole("heading", { level: 1 }).innerText();
-  assert.match(phrase, new RegExp(`^No dia ${dm(previous)} você gastou .+ de input, .+ em ${dm(last)} \\(.+\\)\\.$`));
+  assert.equal(phrase, `Em ${dm(last)} o input foi ${comparison(dayA, dayB)} que em ${dm(previous)} (${compact(dayA)} → ${compact(dayB)}). Defina preços.`);
   await shot("4a-dia");
   const shift = (k, n) => new Date(Date.parse(`${k}T00:00:00Z`) + n * 864e5).toISOString().slice(0, 10);
   for (const [name, input, key] of [["Primeiro dia", first, previous], ["Segundo dia", second, last]]) {
@@ -333,9 +340,8 @@ try {
     assert.equal(await attr(indicator("activeDays", col)), days.length, `${col} days`);
   }
   const mdA = manual(daysA, "input_total") / 2, mdB = manual(daysB, "input_total");
-  const change = (Math.abs(mdB - mdA) / mdA * 100).toLocaleString("pt-BR", { maximumFractionDigits: 1 });
   const title = await page.getByRole("heading", { level: 1 }).innerText();
-  assert.equal(title, `No dia 20/11 você gastou ${change}% ${mdB > mdA ? "a mais" : "a menos"} de input por dia que de 01/01 a 02/01.`);
+  assert.equal(title, `Em 20/11 o input por dia foi ${comparison(mdA, mdB)} que de 01/01 a 02/01 (${compact(mdA)} → ${compact(mdB)}). Defina preços.`);
   await page.getByTestId("sizes").waitFor();
   const bars = page.locator('svg[aria-label="Input por dia, 01/01–02/01 e 20/11"] rect.hit');
   assert.equal(await bars.count(), 2);
@@ -438,6 +444,7 @@ try {
   await close();
   await page.getByRole("button", { name: "Analisar com IA", exact: true }).first().click();
   await dialog2.getByText("Mais opções").click();
+  await dialog2.getByRole("checkbox", { name: "Incluir as conversas" }).check();
   await dialog2.getByText("Selecione a pasta de novo em Fontes. O export leva só as métricas.").waitFor();
   assert.ok(await dialog2.getByRole("button", { name: "Baixar .md" }).isEnabled());
   await close();
@@ -478,7 +485,7 @@ try {
   const confirmBox = dialog2.getByRole("checkbox", { name: /Confirmo/ });
   const estimate = dialog2.getByTestId("estimate");
   const button = (name) => dialog2.getByRole("button", { name, exact: true });
-  const instruction = "Analise meu consumo de tokens e conversas do AgentOps e me mostre onde posso melhorar.";
+  const instruction = "Identifique pontos de crescimento de contexto e ajustes que vale testar. Apresente evidências para cada conclusão e indique lacunas nos dados.";
   // Keep the real popup gesture while stopping its navigation before it reaches the proxy.
   await page.evaluate(() => {
     window.agentopsOpenedUrls = [];
@@ -527,7 +534,10 @@ try {
   await page.getByRole("button", { name: "Analisar com IA", exact: true }).first().click();
   await dialog2.getByText("Mais opções").click();
   await dialog2.getByRole("combobox", { name: "Período do export" }).selectOption("all");
-  assert.equal(await include.isChecked(), true);
+  assert.equal(await include.isChecked(), false, "metrics only by default");
+  await include.check();
+  const picks = dialog2.getByRole("group", { name: "Selecione as sessões" }).getByRole("checkbox");
+  for (const box of await picks.all()) await box.check();
   await dialog2.getByText("sai no arquivo").waitFor();
   await estimate.waitFor();
   assert.match(await estimate.innerText(), /sessões com conversa.*tamanho estimado.*\.zip com \d+ arquivos/s);
@@ -613,6 +623,8 @@ try {
   await conversation(secretId);
   await button("Analisar com IA").click();
   await dialog2.getByText("Mais opções").click();
+  await include.check();
+  await dialog2.getByRole("group", { name: "Selecione as sessões" }).getByRole("checkbox").check();
   await estimate.waitFor();
   assert.match(await estimate.innerText(), /1 sessão com conversa, de 1 .*um arquivo \.md/s);
   await confirmBox.check();

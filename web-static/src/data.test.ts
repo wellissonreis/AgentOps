@@ -2,7 +2,7 @@
 // TZ is fixed so that the local days of the test are not the UTC ones.
 process.env.TZ = "America/Sao_Paulo";
 import { describe, expect, it } from "vitest";
-import { aligned, breakdown, change, dayDetail, dayHeadline, dayRows, defaultDays, headline, indicators, ordered, preset, referenceDay, summary, swap, validDay } from "./compare";
+import { comparisonHeadline, aligned, breakdown, change, dayDetail, dayHeadline, dayRows, defaultDays, headline, indicators, ordered, preset, referenceDay, summary, swap, validDay } from "./compare";
 import { addDays, agg, buildData, costOf, priceCoverage, noFilters, periodRange, projectOf, span, T, value } from "./data";
 import type { Detail } from "./types";
 
@@ -288,5 +288,23 @@ describe("cobertura de custo estimado", () => {
     expect(priceCoverage([r], { m: { i: 0, r: 2 } })).toEqual({ requests: 0, tokens: 100 / 120 });
     expect(costOf([r], { m: { i: 0, r: 2, w: 0, o: 0 } })).toEqual({ usd: 0.00008, partial: false });
     expect(costOf([r], {}).usd).toBeNull();
+  });
+});
+
+describe("título da comparação", () => {
+  const i = { a1: "2026-11-01", a2: "2026-11-02", b1: "2026-11-08", b2: "2026-11-08" };
+  const base = summary(agg(data, days[0], days[0]), days[0], days[0]);
+  const A = { ...base, cost: 40, costDaily: 20, daily: 100 };
+  const B = { ...base, cost: 13.08, costDaily: 13.08, daily: 150 };
+  const title = (a: ReturnType<typeof summary>, b: ReturnType<typeof summary>, interval = i, day = false, partial: [boolean, boolean] = [false, false]) =>
+    comparisonHeadline(a, b, interval, day, partial).replace(/\u00a0/g, " ");
+  it("descreve queda, alta, troca e médias diárias", () => {
+    expect(title(A, B)).toBe("Em 08/11 o custo estimado por dia foi 34,6% menor que de 01/11 a 02/11 (US$ 20,00 → US$ 13,08).");
+    expect(title(B, A, swap(i))).toBe("De 01/11 a 02/11 o custo estimado por dia foi 52,9% maior que em 08/11 (US$ 13,08 → US$ 20,00).");
+    expect(title(A, B, { a1: i.a1, a2: i.a1, b1: i.b1, b2: i.b1 }, true, [true, false])).toContain("US$ 40,00* → US$ 13,08");
+  });
+  it("informa base zero e usa input quando faltam preços", () => {
+    expect(title({ ...A, costDaily: 0 }, B)).toContain("sem base em A");
+    expect(title({ ...A, costDaily: null }, B)).toBe("Em 08/11 o input por dia foi 50% maior que de 01/11 a 02/11 (100 → 150). Defina preços.");
   });
 });
