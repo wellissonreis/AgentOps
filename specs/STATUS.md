@@ -37,4 +37,4 @@ Atualize uma linha por ficha. Estados: TODO / DOING / BLOCKED / DONE / FAILED. E
 | AO-20 | DONE | Prototype Driven | Codex gpt-6.1-terra medium (tmux worker) | Comparar A × B por custo: B em relação a A, custo/dia e /prompt, contribuição por modelo/sessão/token | ~3 | — | 1 / 0 |
 | AO-21 | DONE | TDD | Codex gpt-6.1-terra medium (tmux worker) | Analisar com IA: métricas por padrão, conversas opt-in por sessão, pergunta por origem | ~3 | — | 1 / 0 |
 | AO-22 | DONE | Prototype Driven | Codex gpt-6.1-terra medium (tmux worker) | custo nas abas; npm 88/88 + tsc + build (TL) | ~15 | — | 1 / 0 |
-| AO-20b | DONE (validação parcial por sandbox) | TDD | Codex worker | títulos com custo estimado ou input, datas e troca; 46 testes focados e tsc passaram; suíte completa bloqueada em unzip e e2e em Go (EPERM) | — | — | 1 / — |
+| AO-20b | DONE | TDD | Codex worker | títulos com custo estimado ou input, datas e troca; 46 testes focados e tsc passaram; suíte completa bloqueada em unzip e e2e em Go (EPERM) | — | — | 1 / — |
